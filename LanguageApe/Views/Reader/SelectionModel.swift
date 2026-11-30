@@ -1,0 +1,169 @@
+import CoreGraphics
+import Foundation
+
+/// One page of a story, tokenized as a single string so that every token range
+/// (and therefore every selection) indexes into the same `text`.
+///
+/// `text` is the page's paragraphs joined by `"\n\n"`. Token indices are global for the
+/// page; `paragraphs` lists the indices that belong to each paragraph (separators excluded).
+nonisolated struct ReaderPage: Sendable {
+    static let paragraphSeparator = "\n\n"
+
+    let text: String
+    let tokens: [Token]
+    let paragraphs: [[Int]]
+    let language: StudyLanguage
+
+    init(paragraphs: [String], language: StudyLanguage) {
+        self.language = language
+        // Single newlines inside a paragraph read as spaces (or nothing, for Japanese).
+        let lineJoin = language.usesSpaces ? " " : ""
+        let cleaned = paragraphs
+            .map { $0.replacingOccurrences(of: "\n", with: lineJoin).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        text = cleaned.joined(separator: Self.paragraphSeparator)
+        tokens = Tokenizer.tokenize(text, language: language)
+
+        var groups: [[Int]] = cleaned.isEmpty ? [] : [[]]
+        for (index, token) in tokens.enumerated() {
+            if !token.isWord, token.text.contains("\n") {
+                groups.append([])
+            } else {
+                groups[groups.count - 1].append(index)
+            }
+        }
+        self.paragraphs = groups.filter { !$0.isEmpty }
+    }
+
+    var wordIndices: [Int] { tokens.indices.filter { tokens[$0].isWord } }
+
+    private func sourceRange(_ range: ClosedRange<Int>) -> Range<String.Index> {
+        tokens[range.lowerBound].range.lowerBound..<tokens[range.upperBound].range.upperBound
+    }
+
+    /// The original text covered by a token range, with paragraph breaks collapsed.
+    func text(for range: ClosedRange<Int>) -> String {
+        String(text[sourceRange(range)])
+            .replacingOccurrences(of: Self.paragraphSeparator, with: language.usesSpaces ? " " : "")
+    }
+
+    /// The sentence(s) around a token range, used as context for saved words.
+    func context(for range: ClosedRange<Int>) -> String {
+        Tokenizer.sentence(containing: sourceRange(range), in: text)
+            .replacingOccurrences(of: Self.paragraphSeparator, with: language.usesSpaces ? " " : "")
+    }
+
+    /// Token indices covered by any occurrence of `terms` that starts and ends on word
+    /// boundaries (so "el" doesn't match inside "hotel"). Used to underline saved words.
+    func tokenIndices(matching terms: some Sequence<String>) -> Set<Int> {
+        var starts: [String.Index: Int] = [:]
+        var ends: [String.Index: Int] = [:]
+        for (index, token) in tokens.enumerated() where token.isWord {
+            starts[token.range.lowerBound] = index
+            ends[token.range.upperBound] = index
+        }
+        var result = Set<Int>()
+        for raw in terms {
+            let term = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty else { continue }
+            var searchStart = text.startIndex
+            while searchStart < text.endIndex,
+                  let match = text.range(of: term, options: [.caseInsensitive], range: searchStart..<text.endIndex) {
+                if let first = starts[match.lowerBound], let last = ends[match.upperBound], first <= last {
+                    result.formUnion(first...last)
+                }
+                searchStart = match.upperBound
+            }
+        }
+        return result
+    }
+}
+
+/// Tap and drag selection over the word tokens of a `ReaderPage`.
+///
+/// Pure logic: the view supplies points and a frame map (word token index → frame, in the
+/// reader's coordinate space). A selection is always a token range that starts and ends on a word.
+nonisolated struct SelectionModel: Sendable {
+    /// How far (in points) from a word a tap may land and still select it.
+    static let tapTolerance: CGFloat = 24
+
+    let page: ReaderPage
+    private(set) var selection: ClosedRange<Int>?
+    private(set) var dragAnchor: Int?
+
+    init(page: ReaderPage) {
+        self.page = page
+    }
+
+    var isDragging: Bool { dragAnchor != nil }
+
+    var selectedText: String? { selection.map(page.text(for:)) }
+    var context: String? { selection.map(page.context(for:)) }
+
+    /// Select the word under (or next to, on the same line) `point`.
+    /// Returns false and clears the selection when the tap isn't on a word.
+    @discardableResult
+    mutating func tap(at point: CGPoint, frames: [Int: CGRect]) -> Bool {
+        dragAnchor = nil
+        guard let index = Self.hitTest(point, frames: frames, maxHorizontalDistance: Self.tapTolerance) else {
+            selection = nil
+            return false
+        }
+        selection = index...index
+        return true
+    }
+
+    mutating func beginDrag(at point: CGPoint, frames: [Int: CGRect]) {
+        let index = Self.hitTest(point, frames: frames) ?? Self.nearest(to: point, frames: frames)
+        dragAnchor = index
+        selection = index.map { $0...$0 }
+    }
+
+    mutating func updateDrag(to point: CGPoint, frames: [Int: CGRect]) {
+        guard let anchor = dragAnchor,
+              let current = Self.hitTest(point, frames: frames) ?? Self.nearest(to: point, frames: frames)
+        else { return }
+        selection = min(anchor, current)...max(anchor, current)
+    }
+
+    mutating func endDrag() {
+        dragAnchor = nil
+    }
+
+    mutating func clear() {
+        dragAnchor = nil
+        selection = nil
+    }
+
+    // MARK: - Hit testing
+
+    /// The word containing `point`, or else the nearest word on the same line within
+    /// `maxHorizontalDistance`. Nil if no word's line contains the point.
+    static func hitTest(_ point: CGPoint, frames: [Int: CGRect],
+                        maxHorizontalDistance: CGFloat = .infinity) -> Int? {
+        var best: (index: Int, distance: CGFloat)?
+        for (index, frame) in frames where frame.minY <= point.y && point.y <= frame.maxY {
+            let distance = max(frame.minX - point.x, 0, point.x - frame.maxX)
+            if distance == 0 { return index }
+            if distance <= maxHorizontalDistance,
+               best == nil || distance < best!.distance || (distance == best!.distance && index < best!.index) {
+                best = (index, distance)
+            }
+        }
+        return best?.index
+    }
+
+    /// The word whose frame is closest to `point` anywhere on the page (for drags between lines).
+    static func nearest(to point: CGPoint, frames: [Int: CGRect]) -> Int? {
+        frames.min { a, b in
+            let da = distanceSquared(point, a.value), db = distanceSquared(point, b.value)
+            return da == db ? a.key < b.key : da < db
+        }?.key
+    }
+
+    private static func distanceSquared(_ point: CGPoint, _ rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
+    }
+}

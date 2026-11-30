@@ -1,0 +1,3 @@
+// Shared build settings. Personal signing settings (DEVELOPMENT_TEAM) live in the
+// git-ignored Config/Local.xcconfig — copy Local.xcconfig.example to get started.
+#include? "Local.xcconfig"

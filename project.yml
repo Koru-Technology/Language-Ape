@@ -1,0 +1,53 @@
+name: LanguageApe
+options:
+  bundleIdPrefix: technology.koru
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  LanguageApe:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: LanguageApe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: technology.koru.languageape
+        INFOPLIST_FILE: LanguageApe/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LanguageApe/LanguageApe.entitlements
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+  LanguageApeTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: LanguageApeTests
+    dependencies:
+      - target: LanguageApe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: technology.koru.languageape.tests
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: $(TEST_HOST)
+        "TEST_HOST[sdk=macosx*]": $(BUILT_PRODUCTS_DIR)/LanguageApe.app/Contents/MacOS/LanguageApe
+        "TEST_HOST[sdk=iphone*]": $(BUILT_PRODUCTS_DIR)/LanguageApe.app/LanguageApe
+schemes:
+  LanguageApe:
+    build:
+      targets:
+        LanguageApe: all
+        LanguageApeTests: [test]
+    test:
+      targets: [LanguageApeTests]
