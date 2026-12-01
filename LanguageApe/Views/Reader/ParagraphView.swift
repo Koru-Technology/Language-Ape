@@ -30,11 +30,14 @@ struct ParagraphView: View {
         let isSelected = selection?.contains(index) == true
         let label = Text(token.text)
             .font(font)
-            .underline(underlined.contains(index), pattern: .dot, color: .accentColor)
             .foregroundStyle(.primary)
             .background {
                 if isSelected {
-                    Rectangle().fill(Color.accentColor.opacity(0.25))
+                    Rectangle().fill(Color.accentColor.opacity(0.3))
+                } else if underlined.contains(index) {
+                    // Saved words/phrases, LingQ-style. Whitespace inside a saved phrase is
+                    // included in `underlined`, so phrases read as one continuous highlight.
+                    Rectangle().fill(Color.yellow.opacity(0.35))
                 }
             }
             .layoutValue(key: IsWhitespaceToken.self, value: token.text.allSatisfy(\.isWhitespace))

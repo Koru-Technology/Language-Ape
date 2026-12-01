@@ -90,6 +90,23 @@ struct ImportReviewView: View {
         for id in prepared.map(\.id) {
             await recognize(id)
         }
+        removeRunningHeaders()
+    }
+
+    /// The title that page text is cleaned against: the story's when appending, else the title field.
+    private var cleaningTitle: String? {
+        let value = (appendingTo?.title ?? title).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    /// Strip headers/footers repeated across the recognized pages (e.g. a chapter name on every page).
+    private func removeRunningHeaders() {
+        let done = pages.indices.filter { pages[$0].state == .done }
+        guard done.count >= 2 else { return }
+        let cleaned = PageCleaner.removeRunningHeaders(done.map { PageCleaner.paragraphs(of: pages[$0].text) })
+        for (index, paragraphs) in zip(done, cleaned) {
+            pages[index].text = paragraphs.joined(separator: "\n\n")
+        }
     }
 
     private func retry(_ id: ReviewPage.ID) {
@@ -100,21 +117,30 @@ struct ImportReviewView: View {
         guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
         pages[index].state = .recognizing
         let data = pages[index].imageData
-        let outcome: Result<String, Error>
+        let outcome: Result<RecognizedPage, Error>
         do {
-            outcome = .success(try await TextRecognizer.recognize(imageData: data, language: language))
+            outcome = .success(try await TextRecognizer.recognizePage(imageData: data, language: language))
         } catch {
             outcome = .failure(error)
         }
         // The page may have been removed while OCR was running.
         guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
         switch outcome {
-        case .success(let text):
-            pages[index].text = text
-            pages[index].state = .done
-            if index == 0, !titleEdited, appendingTo == nil {
-                title = Self.defaultTitle(from: text, usesSpaces: language.usesSpaces)
+        case .success(let recognized):
+            // Drop the title heading and page numbers; the reader shows the title in the nav bar.
+            var headingToRemove = cleaningTitle
+            if index == 0, appendingTo == nil {
+                // On the first page only a detected heading is removed, never an ordinary first line.
+                let heading = PageCleaner.detectTitle(in: PageCleaner.paragraphs(of: recognized.text),
+                                                      visionTitle: recognized.title)
+                headingToRemove = heading
+                if !titleEdited {
+                    title = Self.defaultTitle(from: heading ?? PageCleaner.clean(text: recognized.text, title: nil),
+                                              usesSpaces: language.usesSpaces)
+                }
             }
+            pages[index].text = PageCleaner.clean(text: recognized.text, title: headingToRemove)
+            pages[index].state = .done
         case .failure(let error):
             pages[index].state = .failed(error.localizedDescription)
         }

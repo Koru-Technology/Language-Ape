@@ -5,7 +5,7 @@ import UIKit
 import AppKit
 #endif
 
-/// What the translation card shows for the current selection.
+/// What the translation popover shows for the current selection.
 struct TranslationCardContent: Equatable {
     enum Phase: Equatable {
         /// The selection is still changing (drag in progress).
@@ -25,40 +25,42 @@ struct TranslationCardContent: Equatable {
     }
 }
 
-/// Bottom card with the selected text, its translation, the context sentence and actions.
-struct TranslationCard: View {
+/// Compact tooltip with the translation of the selected text and a save star.
+/// The source text is not repeated, since it's highlighted right next to the bubble.
+struct TranslationPopover: View {
     let content: TranslationCardContent
     let isSaved: Bool
     let onToggleSave: () -> Void
     let onRetry: () -> Void
-    let onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(content.source)
-                    .font(.headline)
-                    .lineLimit(3)
-                    .textSelection(.enabled)
-                Spacer(minLength: 0)
-                actions
-            }
-
+        HStack(alignment: .center, spacing: 10) {
             translationView
-
-            if !content.context.isEmpty, content.context != content.source {
-                Text(content.context)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
+            if content.translation != nil || isSaved {
+                Button(action: onToggleSave) {
+                    Label(isSaved ? "Remove from Saved Words" : "Save Word",
+                          systemImage: isSaved ? "star.fill" : "star")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .imageScale(.large)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 2)
-        .padding(.horizontal)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.separator, lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .contextMenu {
+            if content.translation != nil {
+                Button("Copy Translation", systemImage: "doc.on.doc", action: copy)
+            }
+        }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel("Translation")
     }
 
     @ViewBuilder
@@ -66,50 +68,26 @@ struct TranslationCard: View {
         switch content.phase {
         case .selecting:
             Text("Release to translate")
-                .font(.body)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         case .loading:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Translating…").foregroundStyle(.secondary)
-            }
+            ProgressView().controlSize(.small)
         case .translated(let text):
             Text(text)
-                .font(.title3)
+                .font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         case .failed(let message):
-            HStack {
+            HStack(spacing: 8) {
                 Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                Spacer(minLength: 0)
                 Button("Retry", action: onRetry)
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
         }
-    }
-
-    private var actions: some View {
-        HStack(spacing: 4) {
-            Button(action: onToggleSave) {
-                Label(isSaved ? "Remove from Saved Words" : "Save Word",
-                      systemImage: isSaved ? "star.fill" : "star")
-            }
-            .disabled(content.translation == nil && !isSaved)
-
-            Button(action: copy) {
-                Label("Copy Translation", systemImage: "doc.on.doc")
-            }
-            .disabled(content.translation == nil)
-
-            Button(action: onClose) {
-                Label("Close", systemImage: "xmark")
-            }
-            .keyboardShortcut(.cancelAction)
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .imageScale(.large)
     }
 
     private func copy() {
@@ -120,5 +98,33 @@ struct TranslationCard: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         #endif
+    }
+}
+
+/// Places a single subview just above `anchor` (centered on it and clamped to the container),
+/// or below it when there isn't room above `visibleTop`.
+struct TooltipPlacement: Layout {
+    var anchor: CGRect
+    /// Top of the visible region, in this layout's coordinate space.
+    var visibleTop: CGFloat
+    var gap: CGFloat = 8
+    var maxWidth: CGFloat = 320
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let bubble = subviews.first else { return }
+        let width = min(bounds.width, maxWidth)
+        let size = bubble.sizeThatFits(ProposedViewSize(width: width, height: nil))
+
+        let x = min(max(anchor.midX - size.width / 2, 0), max(bounds.width - size.width, 0))
+        let aboveY = anchor.minY - gap - size.height
+        let y = aboveY >= visibleTop ? aboveY : anchor.maxY + gap
+
+        bubble.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y),
+                     anchor: .topLeading,
+                     proposal: ProposedViewSize(size))
     }
 }

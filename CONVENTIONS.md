@@ -21,6 +21,9 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 ## Services (don't duplicate their logic in views)
 - `Tokenizer.tokenize(_:language:)` and `Tokenizer.sentence(containing:in:)`.
 - `TextRecognizer.recognize(imageData:language:)` returns page text with paragraphs separated by `"\n\n"`.
+  `recognizePage(imageData:language:)` also returns the detected heading.
+- `PageCleaner` removes printed-page clutter (title heading, page numbers, running headers) from the
+  edges of a page. It runs on import and again in the reader, and it never touches body paragraphs.
 - `TranslationService(source:target:)`, one per reader. `translate(_:) -> Result<String, Failure>`.
   On `.notInstalled`, present `InstallLanguageSheet(language:)`.
 
@@ -33,7 +36,8 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 - Platform code goes behind `#if os(iOS)` / `#if os(macOS)`. Use `PlatformImage`, `Image(data:)` and
   `jpegDataForStorage()` from `Support/PlatformImage.swift`.
 - UI: system styles only (List, Form, ContentUnavailableView, `.borderedProminent`), SF Symbols, and no
-  custom colors except `Color.accentColor` and semantic colors. Empty states use `ContentUnavailableView`.
+  custom colors except `Color.accentColor`, semantic colors, and `Color.yellow` for saved-word highlights in
+  the reader. Empty states use `ContentUnavailableView`.
 
 ## Swift 6 gotchas
 - Code that uses `.translationTask { session in … }` or `TranslationSession` needs

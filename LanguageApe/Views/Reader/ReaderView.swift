@@ -23,6 +23,10 @@ struct ReaderView: View {
     @State private var translator: TranslationService
     @State private var showInstallSheet = false
     @State private var showOriginal = false
+    /// Top of the visible scroll area, in the page's coordinate space (for tooltip placement).
+    @State private var visibleTop: CGFloat = 0
+
+    private static let pagePadding: CGFloat = 24
 
     init(story: Story) {
         self.story = story
@@ -48,11 +52,16 @@ struct ReaderView: View {
                 ScrollView {
                     pageContent(page)
                         .padding(.horizontal, 20)
-                        .padding(.vertical, 24)
+                        .padding(.vertical, Self.pagePadding)
                         .frame(maxWidth: 720)
                         .frame(maxWidth: .infinity)
                 }
                 .scrollDisabled(selection?.isDragging == true)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top
+                } action: { _, top in
+                    visibleTop = top - Self.pagePadding
+                }
             } else if pages.isEmpty {
                 ContentUnavailableView("No Pages Yet", systemImage: "doc.text",
                                        description: Text("Add a page to start reading."))
@@ -73,7 +82,11 @@ struct ReaderView: View {
             // Jump to a newly added page.
             if new > old { pageIndex = new - 1 }
         }
+        .onChange(of: fontSize) { closeCard() }
         .onDisappear { translationTask?.cancel() }
+        #if os(macOS)
+        .onExitCommand { closeCard() }
+        #endif
         .sheet(isPresented: $showInstallSheet) {
             InstallLanguageSheet(language: story.language)
         }
@@ -101,16 +114,10 @@ struct ReaderView: View {
             handleTap(at: location)
         }
         #if os(iOS)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.3)
-                .sequenced(before: DragGesture(minimumDistance: 0,
-                                               coordinateSpace: .named(Self.coordinateSpace)))
-                .onChanged { value in
-                    if case .second(true, let drag?) = value {
-                        handleDragChanged(start: drag.startLocation, location: drag.location)
-                    }
-                }
-                .onEnded { _ in handleDragEnded() }
+        .gesture(
+            LongPressDragRecognizer(coordinateSpace: .named(Self.coordinateSpace),
+                                    onChanged: handleDragChanged(start:location:),
+                                    onEnded: handleDragEnded)
         )
         #else
         .gesture(
@@ -119,6 +126,27 @@ struct ReaderView: View {
                 .onEnded { _ in handleDragEnded() }
         )
         #endif
+        // Outside the gestures, so taps on the popover don't reach the page's tap handler.
+        .overlay(alignment: .topLeading) { popover }
+    }
+
+    /// Union of the selected words' frames, in the page coordinate space.
+    private var selectionRect: CGRect? {
+        guard let range = selection?.selection else { return nil }
+        return range.compactMap { frames.frames[$0] }.reduce(nil) { $0?.union($1) ?? $1 }
+    }
+
+    @ViewBuilder
+    private var popover: some View {
+        if let card, let anchor = selectionRect {
+            TooltipPlacement(anchor: anchor, visibleTop: visibleTop) {
+                TranslationPopover(content: card,
+                                   isSaved: savedKeys.contains(SavedWord.makeKey(term: card.source, language: story.language)),
+                                   onToggleSave: { toggleSave(card) },
+                                   onRetry: translateSelection)
+            }
+            .transition(.opacity)
+        }
     }
 
     private func handleTap(at location: CGPoint) {
@@ -213,7 +241,8 @@ struct ReaderView: View {
         card = nil
         frames.frames = [:]
         if let currentPage {
-            let newPage = ReaderPage(paragraphs: currentPage.paragraphs, language: story.language)
+            let paragraphs = PageCleaner.clean(currentPage.paragraphs, title: story.title)
+            let newPage = ReaderPage(paragraphs: paragraphs, language: story.language)
             page = newPage
             selection = SelectionModel(page: newPage)
         } else {
@@ -231,21 +260,11 @@ struct ReaderView: View {
 
     @ViewBuilder
     private var bottomBar: some View {
-        VStack(spacing: 8) {
-            if let card {
-                TranslationCard(content: card,
-                                isSaved: savedKeys.contains(SavedWord.makeKey(term: card.source, language: story.language)),
-                                onToggleSave: { toggleSave(card) },
-                                onRetry: translateSelection,
-                                onClose: closeCard)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if pages.count > 1 {
-                pageNavigation
-            }
+        if pages.count > 1 {
+            pageNavigation
+                .padding(.vertical, 8)
+                .background(.bar)
         }
-        .padding(.bottom, 8)
-        .animation(.snappy(duration: 0.2), value: card == nil)
     }
 
     private var pageNavigation: some View {
