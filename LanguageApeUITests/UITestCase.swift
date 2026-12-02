@@ -8,12 +8,13 @@ class UITestCase: XCTestCase {
     enum Packs: String { case installed, downloadable, unsupported }
     enum Translation: String { case ok, notInstalled, error }
 
-    /// Seeded story titles (see `SampleStories` and `UITestingConfiguration`).
+    /// Seeded story titles (see `SampleStories` and `UITestingConfiguration`), newest first.
     enum Stories {
-        static let spanish = "Un día en el mercado"
-        static let twoPages = "Dos páginas"
-        static let dutch = "Een dag aan zee"
-        static let japanese = "公園の朝"
+        /// "Elke zaterdagochtend gaat Sanne met haar oma naar de markt. …"
+        static let market = "Op de markt"
+        static let seaside = "Een dag aan zee"
+        /// Page 1 "Dit is de eerste pagina." (with a placeholder photo), page 2 "Dit is de tweede pagina."
+        static let twoPages = "Twee pagina's"
     }
 
     static let timeout: TimeInterval = 10
@@ -29,17 +30,16 @@ class UITestCase: XCTestCase {
         app = nil
     }
 
-    /// Launch the app in UI-testing mode. `language: nil` starts at the first-launch picker.
-    /// `arguments` are extra launch arguments, e.g. `["-readerFontSize", "40"]` to override a setting.
+    /// Launch the app in UI-testing mode. `arguments` are extra launch arguments, e.g.
+    /// `["-readerFontSize", "40"]` to override a setting.
     @discardableResult
-    func launchApp(language: String? = "es", packs: Packs = .installed,
+    func launchApp(packs: Packs = .installed,
                    translation: Translation = .ok, seed: Bool = true,
                    onboarding: Bool = false,
                    arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"] + arguments
         app.launchEnvironment = [
-            "UITEST_LANGUAGE": language ?? "none",
             "UITEST_PACKS": packs.rawValue,
             "UITEST_TRANSLATION": translation.rawValue,
             "UITEST_SEED": seed ? "samples" : "empty",
@@ -59,11 +59,6 @@ class UITestCase: XCTestCase {
     var translationText: XCUIElement { app.staticTexts["translationText"] }
     var saveButton: XCUIElement { app.buttons["Save Word"].firstMatch }
     var unsaveButton: XCUIElement { app.buttons["Remove from Saved Words"].firstMatch }
-
-    /// The toolbar language menu ("Study language: Spanish").
-    var languagePicker: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Study language'")).firstMatch
-    }
 
     func element(labelContaining text: String, in query: XCUIElementQuery) -> XCUIElement {
         query.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
@@ -120,6 +115,18 @@ class UITestCase: XCTestCase {
         XCTAssertEqual(result, .completed,
                        "Expected translation \(expected), got \(translationText.exists ? translationText.label : "none")",
                        file: file, line: line)
+    }
+
+    /// Tap a toolbar button that iPhone may have moved into the navigation bar's overflow ("More") menu.
+    func tapToolbarButton(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons[label].firstMatch
+        if !button.waitForExistence(timeout: 3) {
+            let more = app.navigationBars.buttons.matching(
+                NSPredicate(format: "identifier == 'More' OR label == 'More'")).firstMatch
+            if more.exists { more.tap() }
+        }
+        XCTAssertTrue(button.waitForExistence(timeout: Self.timeout), "No \(label) button", file: file, line: line)
+        button.tap()
     }
 
     /// Show the context menu for an element (long press on iOS, right-click on Mac).

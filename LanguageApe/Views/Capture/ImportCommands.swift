@@ -16,6 +16,7 @@ extension FocusedValues {
 struct LanguageApeCommands: Commands {
     let appState: AppState
 
+    @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.newStoryImport) private var newStoryImport
     @FocusedValue(\.addPageImport) private var addPageImport
 
@@ -28,9 +29,14 @@ struct LanguageApeCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(addPageImport == nil)
         }
+        #if os(macOS)
+        CommandGroup(after: .appInfo) {
+            Button("Acknowledgements") { openWindow(id: CreditsView.windowID) }
+        }
+        #endif
         CommandGroup(after: .help) {
             Button("Language Ape Tips") { appState.showTips() }
-                .disabled(appState.needsLanguageChoice || !appState.isCurrentLanguageInstalled)
+                .disabled(!appState.isDutchInstalled)
         }
     }
 }

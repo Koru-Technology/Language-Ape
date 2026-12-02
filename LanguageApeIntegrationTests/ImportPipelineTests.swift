@@ -8,10 +8,10 @@ import Testing
 /// This is the path a captured page takes in `ImportReviewView` and then `ReaderView`.
 @Suite(.serialized)
 struct ImportPipelineTests {
-    nonisolated static let spanishTitle = "La casa del río"
-    nonisolated static let spanishBody = [
-        "Mi abuelo vivía en una casa pequeña al lado del río. Cada mañana abría las ventanas y escuchaba el agua.",
-        "En verano, mis primos y yo pasábamos las tardes en la orilla, buscando piedras planas para lanzarlas.",
+    nonisolated static let riverTitle = "Het huis bij de rivier"
+    nonisolated static let riverBody = [
+        "Mijn opa woonde in een klein huis naast de rivier. Elke ochtend opende hij de ramen en luisterde naar het water.",
+        "In de zomer zaten mijn neven en ik de hele middag aan de oever, op zoek naar platte stenen om te keilen.",
     ]
     nonisolated static let dutchTitle = "De oude molen"
     nonisolated static let dutchBody = [
@@ -19,22 +19,21 @@ struct ImportPipelineTests {
         "Nu komen er vooral toeristen kijken. Ze maken foto's van de wieken en drinken koffie in het café.",
     ]
 
-    private func recognize(_ blocks: [PageRenderer.Block], language: StudyLanguage) async throws -> RecognizedPage {
+    private func recognize(_ blocks: [PageRenderer.Block]) async throws -> RecognizedPage {
         let image = try #require(PageRenderer.page(blocks))
         let data = try #require(PageRenderer.jpegData(image))
-        return try await TextRecognizer.recognizePage(imageData: data, language: language)
+        return try await TextRecognizer.recognizePage(imageData: data)
     }
 
     @Test(arguments: [
-        (StudyLanguage.spanish, spanishTitle, spanishBody, "12"),
-        (StudyLanguage.dutch, dutchTitle, dutchBody, "- 7 -"),
+        (riverTitle, riverBody, "12"),
+        (dutchTitle, dutchBody, "- 7 -"),
+        (dutchTitle, riverBody, "blz. 9"),
     ])
-    func firstPageGetsTitleAndLosesClutter(language: StudyLanguage, title: String, body: [String],
-                                           pageNumber: String) async throws {
+    func firstPageGetsTitleAndLosesClutter(title: String, body: [String], pageNumber: String) async throws {
         let blocks = [PageRenderer.Block.heading(title)] + body.map { .body($0) } + [.footer(pageNumber)]
-        let recognized = try await recognize(blocks, language: language)
-        let result = PageImport.clean(recognized, isFirstPageOfNewStory: true, storyTitle: nil,
-                                      usesSpaces: language.usesSpaces)
+        let recognized = try await recognize(blocks)
+        let result = PageImport.clean(recognized, isFirstPageOfNewStory: true, storyTitle: nil)
 
         let suggested = try #require(result.suggestedTitle)
         #expect(OCRMatch.recall(of: title, in: suggested) >= 0.99, "Suggested title: \(suggested)")
@@ -47,36 +46,35 @@ struct ImportPipelineTests {
     }
 
     @Test func laterPagesDropRunningHeaderAndPageNumbers() async throws {
-        let header = "Capítulo uno"
+        let header = "Hoofdstuk een"
         var pages: [[String]] = []
-        for (index, paragraph) in Self.spanishBody.enumerated() {
+        for (index, paragraph) in Self.riverBody.enumerated() {
             let blocks: [PageRenderer.Block] = [
                 .init(text: header, fontSize: 32, centered: true, spaceBefore: 0),
                 .body(paragraph),
                 .footer("\(index + 2)"),
             ]
-            let recognized = try await recognize(blocks, language: .spanish)
-            let cleaned = PageImport.clean(recognized, isFirstPageOfNewStory: false,
-                                           storyTitle: Self.spanishTitle, usesSpaces: true)
+            let recognized = try await recognize(blocks)
+            let cleaned = PageImport.clean(recognized, isFirstPageOfNewStory: false, storyTitle: Self.riverTitle)
             pages.append(PageCleaner.paragraphs(of: cleaned.text))
         }
         let result = PageCleaner.removeRunningHeaders(pages)
-        for (page, body) in zip(result, Self.spanishBody) {
+        for (page, body) in zip(result, Self.riverBody) {
             #expect(page.count == 1, "Expected only the body paragraph: \(page)")
             #expect(OCRMatch.recall(of: body, in: page.joined(separator: " ")) >= 0.9, "Page: \(page)")
         }
     }
 
     @Test func importedStoryIsSavedAndReadable() async throws {
-        let blocks = [PageRenderer.Block.heading(Self.spanishTitle)] + Self.spanishBody.map { .body($0) }
+        let blocks = [PageRenderer.Block.heading(Self.riverTitle)] + Self.riverBody.map { .body($0) }
         let image = try #require(PageRenderer.page(blocks))
         let data = try #require(PageRenderer.jpegData(image))
-        let recognized = try await TextRecognizer.recognizePage(imageData: data, language: .spanish)
-        let cleaned = PageImport.clean(recognized, isFirstPageOfNewStory: true, storyTitle: nil, usesSpaces: true)
+        let recognized = try await TextRecognizer.recognizePage(imageData: data)
+        let cleaned = PageImport.clean(recognized, isFirstPageOfNewStory: true, storyTitle: nil)
 
         // Save the way ImportReviewView does, then read it back from a fresh context.
         let container = try ModelContainer.languageApe(inMemory: true)
-        let story = Story(title: try #require(cleaned.suggestedTitle), language: .spanish)
+        let story = Story(title: try #require(cleaned.suggestedTitle))
         container.mainContext.insert(story)
         story.appendPage(text: cleaned.text, imageData: data)
         try container.mainContext.save()
@@ -88,22 +86,20 @@ struct ImportPipelineTests {
         let model = ReaderModel(story: fetched, translator: FakeTranslator())
         model.rebuildPage()
         let page = try #require(model.page)
-        #expect(page.paragraphs.count == Self.spanishBody.count)
+        #expect(page.paragraphs.count == Self.riverBody.count)
         let words = Set(page.wordIndices.map { page.tokens[$0].text.lowercased() })
-        #expect(words.isSuperset(of: ["abuelo", "río", "verano", "piedras"]), "Words: \(words.sorted())")
+        #expect(words.isSuperset(of: ["opa", "rivier", "zomer", "stenen"]), "Words: \(words.sorted())")
     }
 
-    @Test func japanesePageImportsWithoutSpaces() async throws {
-        let title = "公園の朝"
-        let body = "毎朝、私は近くの公園を散歩します。公園には大きな桜の木があります。"
-        let recognized = try await recognize([
-            .heading(title, fontName: "HiraginoSans-W6"),
-            .body(body, fontName: "HiraginoSans-W3", size: 48),
-        ], language: .japanese)
-        let result = PageImport.clean(recognized, isFirstPageOfNewStory: true, storyTitle: nil, usesSpaces: false)
-        #expect(!result.text.contains(" "), "Japanese text gained spaces: \(result.text)")
-        let expected = body.filter { !$0.isPunctuation }
-        let hits = expected.filter(result.text.contains).count
-        #expect(Double(hits) / Double(expected.count) >= 0.85, "Text: \(result.text)")
+    @Test func savedWordInImportedTextIsHighlightedInOtherForms() async throws {
+        let recognized = try await recognize(Self.dutchBody.map { .body($0) })
+        let cleaned = PageImport.clean(recognized, isFirstPageOfNewStory: false, storyTitle: nil)
+        let page = ReaderPage(paragraphs: PageCleaner.paragraphs(of: cleaned.text))
+        // Saved in other forms than the ones printed on the page.
+        let terms = [SavedTerm(term: "maakte", lemma: "", context: "Zij maakte soep."),
+                     SavedTerm(term: "kwam", lemma: "", context: "Hij kwam laat.")]
+        let words = page.tokenIndices(matching: terms).sorted().map { page.tokens[$0].text }
+        #expect(words.contains("maken"), "Highlighted: \(words)")
+        #expect(words.contains("komen"), "Highlighted: \(words)")
     }
 }

@@ -21,41 +21,40 @@ private func point(paragraph p: Int, word k: Int) -> CGPoint {
 }
 
 struct SelectionModelTests {
-    let spanish = ReaderPage(paragraphs: ["Hola mundo. ¿Qué tal?", "Segundo párrafo aquí."],
-                             language: .spanish)
+    let sample = ReaderPage(paragraphs: ["Hallo wereld. Hoe gaat het?", "Tweede alinea hier."])
 
     @Test func pageStructure() {
-        #expect(spanish.text == "Hola mundo. ¿Qué tal?\n\nSegundo párrafo aquí.")
-        #expect(spanish.paragraphs.count == 2)
-        let words = spanish.paragraphs.map { $0.filter { spanish.tokens[$0].isWord }.map { spanish.tokens[$0].text } }
-        #expect(words == [["Hola", "mundo", "Qué", "tal"], ["Segundo", "párrafo", "aquí"]])
+        #expect(sample.text == "Hallo wereld. Hoe gaat het?\n\nTweede alinea hier.")
+        #expect(sample.paragraphs.count == 2)
+        let words = sample.paragraphs.map { $0.filter { sample.tokens[$0].isWord }.map { sample.tokens[$0].text } }
+        #expect(words == [["Hallo", "wereld", "Hoe", "gaat", "het"], ["Tweede", "alinea", "hier"]])
         // Separator tokens belong to no paragraph.
-        let all = spanish.paragraphs.flatMap { $0 }
-        #expect(!all.contains { spanish.tokens[$0].text.contains("\n") })
+        let all = sample.paragraphs.flatMap { $0 }
+        #expect(!all.contains { sample.tokens[$0].text.contains("\n") })
     }
 
     @Test func tapSelectsWordWithContext() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
         let hit = model.tap(at: point(paragraph: 0, word: 1), frames: frames)
         #expect(hit)
-        #expect(model.selectedText == "mundo")
-        #expect(model.context == "Hola mundo.")
+        #expect(model.selectedText == "wereld")
+        #expect(model.context == "Hallo wereld.")
         #expect(model.selection?.count == 1)
     }
 
     @Test func tapInGapSelectsNearestWordOnLine() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
         // Gap between word 0 (0..<50) and word 1 (60..<110): x = 57 is closer to word 1.
         let hit = model.tap(at: CGPoint(x: 57, y: 10), frames: frames)
         #expect(hit)
-        #expect(model.selectedText == "mundo")
+        #expect(model.selectedText == "wereld")
     }
 
     @Test func tapFarFromWordsClearsSelection() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
         model.tap(at: point(paragraph: 0, word: 0), frames: frames)
         #expect(model.selection != nil)
         // Far to the right of the line.
@@ -69,36 +68,36 @@ struct SelectionModelTests {
     }
 
     @Test func forwardDragAcrossParagraphs() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
-        model.beginDrag(at: point(paragraph: 0, word: 3), frames: frames)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
+        model.beginDrag(at: point(paragraph: 0, word: 4), frames: frames)
         #expect(model.isDragging)
         model.updateDrag(to: point(paragraph: 1, word: 0), frames: frames)
         model.endDrag()
         #expect(!model.isDragging)
-        #expect(model.selectedText == "tal? Segundo")
+        #expect(model.selectedText == "het? Tweede")
     }
 
     @Test func backwardDragKeepsOriginalPunctuation() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
         model.beginDrag(at: point(paragraph: 1, word: 2), frames: frames)
         model.updateDrag(to: point(paragraph: 0, word: 1), frames: frames)
-        #expect(model.selectedText == "mundo. ¿Qué tal? Segundo párrafo aquí")
+        #expect(model.selectedText == "wereld. Hoe gaat het? Tweede alinea hier")
     }
 
     @Test func dragBetweenLinesUsesNearestWord() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
         model.beginDrag(at: point(paragraph: 0, word: 0), frames: frames)
         // Just below word 1 of line 0, in the gap between lines.
         model.updateDrag(to: CGPoint(x: 85, y: 22), frames: frames)
-        #expect(model.selectedText == "Hola mundo")
+        #expect(model.selectedText == "Hallo wereld")
     }
 
     @Test func clearResetsEverything() {
-        var model = SelectionModel(page: spanish)
-        let frames = syntheticFrames(for: spanish)
+        var model = SelectionModel(page: sample)
+        let frames = syntheticFrames(for: sample)
         model.beginDrag(at: point(paragraph: 0, word: 0), frames: frames)
         model.clear()
         #expect(model.selection == nil)
@@ -106,38 +105,37 @@ struct SelectionModelTests {
         #expect(model.selectedText == nil)
     }
 
-    @Test func japaneseCrossParagraphSelectionHasNoSpace() {
-        let page = ReaderPage(paragraphs: ["私は学生です。", "日本語を勉強しています。"], language: .japanese)
+    @Test func crossParagraphSelectionJoinsWithASpace() {
+        let page = ReaderPage(paragraphs: ["Ik woon hier.", "Jij woont daar."])
         var model = SelectionModel(page: page)
         let frames = syntheticFrames(for: page)
-        let lastWordInSecond = page.paragraphs[1].filter { page.tokens[$0].isWord }.count - 1
         model.beginDrag(at: point(paragraph: 0, word: 0), frames: frames)
-        model.updateDrag(to: point(paragraph: 1, word: lastWordInSecond), frames: frames)
-        #expect(model.selectedText == "私は学生です。日本語を勉強しています")
+        model.updateDrag(to: point(paragraph: 1, word: 2), frames: frames)
+        #expect(model.selectedText == "Ik woon hier. Jij woont daar")
     }
 
     @Test func singleNewlinesInsideParagraphBecomeSpaces() {
-        let page = ReaderPage(paragraphs: ["Ik woon\nin Amsterdam."], language: .dutch)
+        let page = ReaderPage(paragraphs: ["Ik woon\nin Amsterdam."])
         #expect(page.text == "Ik woon in Amsterdam.")
         #expect(page.paragraphs.count == 1)
     }
 
     @Test func savedTermsMatchOnWordBoundariesOnly() {
-        let page = ReaderPage(paragraphs: ["El hotel es grande. el fin"], language: .spanish)
-        let matched = page.tokenIndices(matching: ["el"])
+        let page = ReaderPage(paragraphs: ["Het hotel is groot. het einde"])
+        let matched = page.tokenIndices(matching: ["het"])
         let texts = matched.sorted().map { page.tokens[$0].text }
-        #expect(texts == ["El", "el"])
+        #expect(texts == ["Het", "het"])
     }
 
     @Test func savedPhraseCoversInnerTokens() {
-        let matched = spanish.tokenIndices(matching: ["Qué tal"])
-        let texts = matched.sorted().map { spanish.tokens[$0].text }
-        #expect(texts == ["Qué", " ", "tal"])
+        let matched = sample.tokenIndices(matching: ["gaat het"])
+        let texts = matched.sorted().map { sample.tokens[$0].text }
+        #expect(texts == ["gaat", " ", "het"])
     }
 }
 
 struct SelectionModelDirectSelectTests {
-    let page = ReaderPage(paragraphs: ["Hola, mundo bonito."], language: .spanish)
+    let page = ReaderPage(paragraphs: ["Hallo, mooie wereld."])
 
     @Test func selectTrimsRangeToWords() throws {
         var model = SelectionModel(page: page)
@@ -145,7 +143,7 @@ struct SelectionModelDirectSelectTests {
         let selected = model.select(0...page.tokens.count - 1)
         #expect(selected)
         #expect(model.selection == words.first!...words.last!)
-        #expect(model.selectedText == "Hola, mundo bonito")
+        #expect(model.selectedText == "Hallo, mooie wereld")
     }
 
     @Test func selectWithoutWordsKeepsSelection() throws {

@@ -4,15 +4,15 @@ import XCTest
 final class SavedWordEditingUITests: UITestCase {
     func testEditTranslationAndNoteShowsInList() {
         launchApp()
-        openStory(Stories.spanish)
-        tapWord("mercado")
-        assertTranslation("EN(mercado)")
+        openStory(Stories.market)
+        tapWord("markt")
+        assertTranslation("EN(markt)")
         XCTAssertTrue(saveButton.waitForExistence(timeout: Self.timeout))
         saveButton.tap()
         XCTAssertTrue(unsaveButton.waitForExistence(timeout: Self.timeout))
 
         openSidebarItem("Saved Words")
-        let row = app.staticTexts["mercado"]
+        let row = app.staticTexts["markt"]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         row.tap()
 
@@ -24,12 +24,12 @@ final class SavedWordEditingUITests: UITestCase {
         XCTAssertTrue(note.exists)
         note.tap()
         note.typeText("Saturday shopping")
-        XCTAssertTrue(element(labelContaining: "Cada sábado", in: app.staticTexts).exists,
+        XCTAssertTrue(element(labelContaining: "Elke zaterdagochtend", in: app.staticTexts).exists,
                       "Context sentence should be shown")
         app.buttons["Done"].firstMatch.tap()
 
         XCTAssertTrue(app.staticTexts["market (outdoor)"].waitForExistence(timeout: Self.timeout))
-        XCTAssertFalse(app.staticTexts["EN(mercado)"].exists)
+        XCTAssertFalse(app.staticTexts["EN(markt)"].exists)
         XCTAssertTrue(element(labelContaining: "Saturday shopping", in: app.staticTexts).exists)
 
         // Search matches notes.
@@ -37,7 +37,7 @@ final class SavedWordEditingUITests: UITestCase {
         XCTAssertTrue(search.waitForExistence(timeout: Self.timeout))
         search.tap()
         search.typeText("saturday")
-        XCTAssertTrue(app.staticTexts["mercado"].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.staticTexts["markt"].waitForExistence(timeout: Self.timeout))
     }
 
     // MARK: - Helpers

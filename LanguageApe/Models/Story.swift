@@ -5,7 +5,9 @@ import SwiftData
 final class Story {
     var id: UUID = UUID()
     var title: String = ""
-    var languageCode: String = StudyLanguage.spanish.code
+    /// Always "nl". Kept from when the app supported several languages, so existing libraries
+    /// don't need a migration; the library only shows Dutch stories.
+    var languageCode: String = Dutch.code
     var createdAt: Date = Date.now
     var lastOpenedAt: Date?
     /// Reading position: the page (index into `sortedPages`) and the paragraph at the top of the
@@ -15,13 +17,11 @@ final class Story {
     @Relationship(deleteRule: .cascade, inverse: \StoryPage.story)
     var pages: [StoryPage] = []
 
-    init(title: String, language: StudyLanguage, pages: [StoryPage] = []) {
+    init(title: String, pages: [StoryPage] = []) {
         self.title = title
-        self.languageCode = language.code
+        self.languageCode = Dutch.code
         self.pages = pages
     }
-
-    var language: StudyLanguage { StudyLanguage(rawValue: languageCode) ?? .spanish }
 
     // MARK: - Reading position
 

@@ -2,50 +2,50 @@ import Testing
 @testable import LanguageApe
 
 @Suite struct PageCleanerTests {
-    @Test(arguments: ["12", "- 12 -", "(12)", "— 7 —", "Página 12", "pág. 3", "Page 4", "p. 9",
-                      "blz. 21", "１２", "12 / 240", "12頁"])
+    @Test(arguments: ["12", "- 12 -", "(12)", "— 7 —", "Pagina 12", "pag. 3", "Page 4", "p. 9",
+                      "blz. 21", "Blz 21", "bladzijde 4", "12 / 240"])
     func recognizesPageNumbers(_ text: String) {
         #expect(PageCleaner.isPageNumber(text))
     }
 
-    @Test(arguments: ["12 de octubre", "Capítulo 12", "El 3 de mayo llegó.", "Hoofdstuk 2", "Página web"])
+    @Test(arguments: ["12 oktober", "Hoofdstuk 12", "Op 3 mei kwam hij.", "Hoofdstuk 2", "Pagina's lezen", "1 euro"])
     func ordinaryTextIsNotAPageNumber(_ text: String) {
         #expect(!PageCleaner.isPageNumber(text))
     }
 
     @Test func removesTitleAndPageNumbersFromEdges() {
-        let page = ["EL PRINCIPITO", "Cuando yo tenía seis años vi una magnífica lámina.", "Mostré mi obra maestra.", "- 7 -"]
-        #expect(PageCleaner.clean(page, title: "El principito") ==
-                ["Cuando yo tenía seis años vi una magnífica lámina.", "Mostré mi obra maestra."])
+        let page = ["DE KLEINE PRINS", "Toen ik zes jaar was, zag ik een prachtige plaat.", "Ik liet mijn meesterwerk zien.", "- 7 -"]
+        #expect(PageCleaner.clean(page, title: "De kleine prins") ==
+                ["Toen ik zes jaar was, zag ik een prachtige plaat.", "Ik liet mijn meesterwerk zien."])
     }
 
     @Test func runningHeaderWithPageNumberMatchesTitle() {
-        let page = ["12   El Principito", "Era una noche oscura y tormentosa en el desierto."]
-        #expect(PageCleaner.clean(page, title: "El principito") == ["Era una noche oscura y tormentosa en el desierto."])
+        let page = ["12   De Kleine Prins", "Het was een donkere, stormachtige nacht in de woestijn."]
+        #expect(PageCleaner.clean(page, title: "De kleine prins") == ["Het was een donkere, stormachtige nacht in de woestijn."])
     }
 
     @Test func neverRemovesBodyText() {
-        let page = ["Primera frase del cuento, que es bastante larga.", "El principito"]
+        let page = ["De eerste zin van het verhaal, die vrij lang is.", "De kleine prins"]
         // Title only removed at the edges; here it's the last paragraph, which counts as an edge,
         // but the first paragraph is body text and must stay.
-        #expect(PageCleaner.clean(page, title: "El principito").first == page[0])
+        #expect(PageCleaner.clean(page, title: "De kleine prins").first == page[0])
         // A short sentence used as the title is not removed.
-        #expect(PageCleaner.clean(["Era una noche oscura.", "Llovía."], title: "Era una noche oscura.") ==
-                ["Era una noche oscura.", "Llovía."])
+        #expect(PageCleaner.clean(["Het was een donkere nacht.", "Het regende."], title: "Het was een donkere nacht.") ==
+                ["Het was een donkere nacht.", "Het regende."])
     }
 
     @Test func titleInTheMiddleIsKept() {
-        let page = ["Primer párrafo del texto.", "El principito", "Último párrafo del texto."]
-        #expect(PageCleaner.clean(page, title: "El principito") == page)
+        let page = ["Eerste alinea van de tekst.", "De kleine prins", "Laatste alinea van de tekst."]
+        #expect(PageCleaner.clean(page, title: "De kleine prins") == page)
     }
 
     @Test func cleaningEverythingReturnsOriginal() {
         #expect(PageCleaner.clean(["12"], title: nil) == ["12"])
     }
 
-    @Test func japaneseTitleAndPageNumber() {
-        let page = ["星の王子さま", "六つのとき、ぼくはすばらしい絵を見た。", "１２"]
-        #expect(PageCleaner.clean(page, title: "星の王子さま") == ["六つのとき、ぼくはすばらしい絵を見た。"])
+    @Test func titleMatchIgnoresCaseAndAccents() {
+        let page = ["CAFÉ DE ZON", "Het café was druk die ochtend.", "blz. 3"]
+        #expect(PageCleaner.clean(page, title: "Cafe de zon") == ["Het café was druk die ochtend."])
     }
 
     @Test func detectsHeadingButNotSentence() {
@@ -53,37 +53,38 @@ import Testing
                                         visionTitle: nil) == "De kleine prins")
         #expect(PageCleaner.detectTitle(in: ["Toen ik zes jaar was.", "Ik tekende een slang."],
                                         visionTitle: nil) == nil)
-        #expect(PageCleaner.detectTitle(in: ["3", "Capítulo uno", "Texto del capítulo."],
-                                        visionTitle: nil) == "Capítulo uno")
-        #expect(PageCleaner.detectTitle(in: ["Solo un párrafo"], visionTitle: nil) == nil)
+        #expect(PageCleaner.detectTitle(in: ["3", "Hoofdstuk een", "Tekst van het hoofdstuk."],
+                                        visionTitle: nil) == "Hoofdstuk een")
+        #expect(PageCleaner.detectTitle(in: ["Maar één alinea"], visionTitle: nil) == nil)
     }
 
     @Test func prefersVisionTitleWhenAtTop() {
-        #expect(PageCleaner.detectTitle(in: ["CAPÍTULO I · El viaje", "Texto."], visionTitle: "El viaje") == "El viaje")
+        #expect(PageCleaner.detectTitle(in: ["HOOFDSTUK I · De reis", "Tekst."], visionTitle: "De reis") == "De reis")
     }
 
     @Test func removesRunningHeadersRepeatedAcrossPages() {
         let pages = [
-            ["Capítulo uno · 12", "Texto de la primera página.", "12"],
-            ["13 · Capítulo uno", "Texto de la segunda página.", "13"],
-            ["Texto de la tercera página.", "Más texto."],
+            ["Hoofdstuk een · 12", "Tekst van de eerste pagina.", "12"],
+            ["13 · Hoofdstuk een", "Tekst van de tweede pagina.", "13"],
+            ["Tekst van de derde pagina.", "Meer tekst."],
         ]
         let cleaned = PageCleaner.removeRunningHeaders(pages)
-        #expect(cleaned[0] == ["Texto de la primera página.", "12"])
-        #expect(cleaned[1] == ["Texto de la segunda página.", "13"])
+        #expect(cleaned[0] == ["Tekst van de eerste pagina.", "12"])
+        #expect(cleaned[1] == ["Tekst van de tweede pagina.", "13"])
         #expect(cleaned[2] == pages[2])
     }
 
     @Test(arguments: ["з", "|", "•3", "l"])
     func edgeScrapsAreRemoved(scrap: String) {
-        let body = "Un párrafo de texto normal."
+        let body = "Een gewone alinea met tekst."
         #expect(PageCleaner.clean([body, scrap], title: nil) == [body])
         #expect(PageCleaner.clean([scrap, body], title: nil) == [body])
     }
 
-    @Test func shortJapaneseHeadingIsNotAScrap() {
-        #expect(!PageCleaner.isScrap("雪"))
-        #expect(!PageCleaner.isScrap("はい"))
-        #expect(PageCleaner.clean(["雪", "雪が降っています。"], title: nil) == ["雪", "雪が降っています。"])
+    @Test func scrapsInTheMiddleAreKept() {
+        let page = ["Eerste alinea van de tekst.", "Ja", "Laatste alinea van de tekst."]
+        #expect(PageCleaner.clean(page, title: nil) == page)
+        #expect(!PageCleaner.isScrap("Ja!"))
+        #expect(PageCleaner.isScrap(" | "))
     }
 }

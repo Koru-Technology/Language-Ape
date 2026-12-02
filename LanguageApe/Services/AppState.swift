@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import Translation
 
-/// Whether a study language can be translated on this device.
+/// Whether Dutch can be translated on this device.
 enum PackStatus: Equatable {
     case unknown
     case installed
@@ -19,24 +19,22 @@ enum PackStatus: Equatable {
     }
 }
 
-/// App-wide state: the chosen study language and the translation pack status of each language.
+/// App-wide state: whether the Dutch translation pack is installed, onboarding, and navigation
+/// requests.
 ///
 /// Dependencies (settings storage, pack status lookup, translator creation) are injected so tests
 /// and UI-testing mode can run without real translation packs. The defaults are the real ones.
 @Observable
 final class AppState {
-    typealias StatusProvider = (_ language: StudyLanguage, _ native: Locale.Language) async -> PackStatus
-    typealias TranslatorFactory = (_ source: StudyLanguage, _ target: Locale.Language) -> any Translator
+    typealias StatusProvider = (_ target: Locale.Language) async -> PackStatus
+    typealias TranslatorFactory = (_ target: Locale.Language) -> any Translator
 
-    static let languageKey = "studyLanguage"
     static let onboardingKey = "hasSeenOnboarding"
 
-    var language: StudyLanguage {
-        didSet { defaults.set(language.rawValue, forKey: Self.languageKey) }
-    }
-    /// True until the user has picked a language once.
-    var needsLanguageChoice: Bool
-    private(set) var statuses: [StudyLanguage: PackStatus] = [:]
+    /// The Dutch → `translationTarget` pack's status.
+    private(set) var packStatus: PackStatus = .unknown
+    var isDutchInstalled: Bool { packStatus == .installed }
+
     /// Set by `openStory(id:)`; `RootView` consumes it by switching to Library and pushing the story.
     var pendingStoryID: UUID?
 
@@ -49,12 +47,13 @@ final class AppState {
     var hasSeenOnboarding: Bool {
         didSet { defaults.set(hasSeenOnboarding, forKey: Self.onboardingKey) }
     }
+
     /// The user asked to see the tips again ("Show Tips"). Not persisted.
     private(set) var tipsRequested = false
 
-    /// The tips are shown once the reader is usable: a language is chosen and its pack installed.
+    /// The tips are shown once the reader is usable: the Dutch pack is installed.
     var shouldShowOnboarding: Bool {
-        (!hasSeenOnboarding || tipsRequested) && !needsLanguageChoice && isCurrentLanguageInstalled
+        (!hasSeenOnboarding || tipsRequested) && isDutchInstalled
     }
 
     func showTips() { tipsRequested = true }
@@ -65,45 +64,35 @@ final class AppState {
         tipsRequested = false
     }
 
-    let nativeLanguage: Locale.Language
+    /// The language translations are shown in.
+    let translationTarget: Locale.Language
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let statusProvider: StatusProvider
     @ObservationIgnored private let translatorFactory: TranslatorFactory
 
     init(defaults: UserDefaults = .standard,
-         nativeLanguage: Locale.Language = StudyLanguage.nativeLanguage,
+         translationTarget: Locale.Language = Dutch.translationTarget,
          statusProvider: @escaping StatusProvider = AppState.systemStatus,
-         translatorFactory: @escaping TranslatorFactory = { TranslationService(source: $0, target: $1) }) {
+         translatorFactory: @escaping TranslatorFactory = { TranslationService(target: $0) }) {
         self.defaults = defaults
-        self.nativeLanguage = nativeLanguage
+        self.translationTarget = translationTarget
         self.statusProvider = statusProvider
         self.translatorFactory = translatorFactory
-        let stored = defaults.string(forKey: Self.languageKey).flatMap(StudyLanguage.init)
-        language = stored ?? .spanish
-        needsLanguageChoice = stored == nil
         hasSeenOnboarding = defaults.bool(forKey: Self.onboardingKey)
     }
 
-    func status(of language: StudyLanguage) -> PackStatus {
-        statuses[language] ?? .unknown
+    func refreshStatus() async {
+        packStatus = await statusProvider(translationTarget)
     }
 
-    var isCurrentLanguageInstalled: Bool { status(of: language) == .installed }
-
-    func refreshStatuses() async {
-        for language in StudyLanguage.allCases {
-            statuses[language] = await statusProvider(language, nativeLanguage)
-        }
-    }
-
-    /// A translator from `source` into the user's language, for one reader.
-    func makeTranslator(for source: StudyLanguage) -> any Translator {
-        translatorFactory(source, nativeLanguage)
+    /// A translator from Dutch into the user's language, for one reader.
+    func makeTranslator() -> any Translator {
+        translatorFactory(translationTarget)
     }
 
     /// The real pack status from the Translation framework.
-    static func systemStatus(of language: StudyLanguage, native: Locale.Language) async -> PackStatus {
-        PackStatus(await LanguageAvailability().status(from: language.localeLanguage, to: native))
+    static func systemStatus(target: Locale.Language) async -> PackStatus {
+        PackStatus(await LanguageAvailability().status(from: Dutch.language, to: target))
     }
 }

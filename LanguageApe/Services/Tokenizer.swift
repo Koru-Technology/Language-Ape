@@ -10,11 +10,11 @@ nonisolated struct Token: Hashable, Sendable {
 }
 
 nonisolated enum Tokenizer {
-    static func tokenize(_ string: String, language: StudyLanguage) -> [Token] {
+    static func tokenize(_ string: String) -> [Token] {
         guard !string.isEmpty else { return [] }
         let tokenizer = NLTokenizer(unit: .word)
         tokenizer.string = string
-        tokenizer.setLanguage(NLLanguage(language.code))
+        tokenizer.setLanguage(.dutch)
 
         var tokens: [Token] = []
         var cursor = string.startIndex

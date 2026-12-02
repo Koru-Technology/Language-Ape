@@ -7,7 +7,7 @@ import AppKit
 import CoreServices
 #endif
 
-/// Apple's built-in dictionaries (including the bilingual Spanish, Dutch and Japanese ones the user
+/// Apple's built-in dictionaries (including the bilingual Dutch ones the user
 /// has enabled), for the popover's "Look Up" button.
 ///
 /// - iOS: `hasDefinition` asks `UIReferenceLibraryViewController`; `present` shows the definition.
@@ -43,7 +43,7 @@ enum DictionaryLookup {
         if let url = url(for: term) { NSWorkspace.shared.open(url) }
     }
 
-    /// `dict://<term>`, percent-encoded so phrases and accented or Japanese text survive.
+    /// `dict://<term>`, percent-encoded so phrases and accented text survive.
     static func url(for term: String) -> URL? {
         let encoded = normalizedTerm(term).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
         return encoded.flatMap { URL(string: "dict://\($0)") }

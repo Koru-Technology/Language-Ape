@@ -20,9 +20,9 @@ nonisolated enum SavedWordDisplay {
 
     /// The context sentence (line breaks joined as in the reader) and the ranges in it to
     /// highlight: the saved term in any form, matched the same way the reader matches it.
-    static func highlightedRanges(of saved: SavedTerm, language: StudyLanguage)
+    static func highlightedRanges(of saved: SavedTerm)
         -> (text: String, ranges: [Range<String.Index>]) {
-        let page = ReaderPage(paragraphs: [saved.context], language: language)
+        let page = ReaderPage(paragraphs: [saved.context])
         let indices = page.tokenIndices(matching: [saved]).sorted()
         var ranges: [Range<String.Index>] = []
         for index in indices {
@@ -45,8 +45,8 @@ nonisolated enum SavedWordDisplay {
 
     /// The context as an `AttributedString` with the saved term bold on a yellow background,
     /// like saved words in the reader.
-    static func highlightedContext(of saved: SavedTerm, language: StudyLanguage) -> AttributedString {
-        let (text, ranges) = highlightedRanges(of: saved, language: language)
+    static func highlightedContext(of saved: SavedTerm) -> AttributedString {
+        let (text, ranges) = highlightedRanges(of: saved)
         var attributed = AttributedString(text)
         for range in ranges {
             guard let lower = AttributedString.Index(range.lowerBound, within: attributed),

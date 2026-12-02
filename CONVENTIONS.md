@@ -12,13 +12,17 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 
 ## State
 - `AppState` (`@Observable`, injected with `.environment(appState)`, read with
-  `@Environment(AppState.self)`) is the only app-wide state: `language`, `needsLanguageChoice`,
-  `status(of:)`, `isCurrentLanguageInstalled`, `nativeLanguage`, `refreshStatuses()`, `openStory(id:)`.
+  `@Environment(AppState.self)`) is the only app-wide state: `packStatus`, `isDutchInstalled`,
+  `translationTarget`, `refreshStatus()`, `makeTranslator()`, `openStory(id:)` and onboarding.
+- The app is Dutch only. Language facts live in `Dutch` (`code`, `language`, `displayName`,
+  `translationTarget`); don't add language parameters or per-language branches.
 - `AppState` takes its dependencies in `init` (UserDefaults, pack status provider, translator factory).
   Don't reach for `UserDefaults.standard` or `LanguageAvailability` elsewhere.
 - Persistence: SwiftData models `Story`, `StoryPage`, `SavedWord` only, registered in
   `ModelContainer.languageApeSchema` (add new models there). Use `@Query` in views and
-  `@Environment(\.modelContext)` for writes. Filter by `languageCode == appState.language.code`.
+  `@Environment(\.modelContext)` for writes. `Story` and `SavedWord` keep a
+  `languageCode` that is always "nl"; queries filter on `languageCode == "nl"` so rows from the old
+  multi-language app stay hidden.
 - Save words only through `SavedWord.upsert(...)` (it also stores the word's dictionary form). Add pages only
   through `Story.appendPage(...)`; reorder, delete and edit them only through `Story.movePages(fromOffsets:toOffset:)`,
   `Story.deletePage(_:)` and `Story.updateText(of:to:)`, which keep page indexes 0…n-1.
@@ -30,20 +34,40 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
   Copy lives in `OnboardingStep`.
 
 ## Services (don't duplicate their logic in views)
-- `Tokenizer.tokenize(_:language:)` and `Tokenizer.sentence(containing:in:)`.
-- `TextRecognizer.recognize(imageData:language:)` returns page text with paragraphs separated by `"\n\n"`.
-  `recognizePage(imageData:language:)` also returns the detected heading.
+- `Tokenizer.tokenize(_:)` and `Tokenizer.sentence(containing:in:)`.
+- `TextRecognizer.recognize(imageData:)` returns page text with paragraphs separated by `"\n\n"`.
+  `recognizePage(imageData:)` also returns the detected heading.
 - `PageCleaner` removes printed-page clutter (title heading, page numbers, running headers) from the
   edges of a page. It runs on import and again in the reader, and it never touches body paragraphs.
 - Translation goes through the `Translator` protocol. `TranslationService` is the real one; get one per
-  reader from `appState.makeTranslator(for:)`, never by constructing it in a view, so tests and UI-testing
+  reader from `appState.makeTranslator()`, never by constructing it in a view, so tests and UI-testing
   mode can substitute `FakeTranslator`. `translate(_:) -> Result<String, TranslationFailure>`.
-  On `.notInstalled`, present `InstallLanguageSheet(language:)`.
-- Saved-word matching: `ReaderPage.tokenIndices(matching: [SavedTerm])`, built from `SavedWord.savedTerm`.
-  Dictionary forms come only from `Lemmatizer` (NLTagger lemmas for Spanish; `DutchStemmer` for Dutch,
-  because Apple returns no Dutch lemmas; exact spelling for Japanese). Search and the highlighted source
+  On `.notInstalled`, present `InstallDutchSheet()`. Until the pack is installed, `RootView` shows
+  `WelcomeView` instead of the library.
+- The Dutch lexicon: everything about a word beyond its translation (base form, de/het, plurals,
+  diminutives, verb forms, hebben/zijn, separable verbs, frequency) comes from the bundled
+  `Resources/Lexicon/lexicon.sqlite` through the `Lexicon` protocol (`LexiconStore.shared`, real
+  implementation `SQLiteLexicon`; tests use `InMemoryLexicon`). Never hard-code Dutch word lists in
+  Swift; fix data in `tools/lexicon` (`exceptions.tsv`) and rebuild. The schema is
+  `tools/lexicon/schema.sql`. The database is CC BY-SA 4.0 and stays a separate file: anything showing
+  lexicon data shows the "Wiktionary · CC BY-SA 4.0" attribution, and new sources go in its `source`
+  table, which the Acknowledgements screen (`CreditsView`) lists.
+- Base forms come only from `Lemmatizer` (lexicon lookup ranked by frequency and context cues, then
+  learned suffix rules, then compound heads). Saved-word matching: `ReaderPage.tokenIndices(matching:
+  [SavedTerm])`; a word matches when any of its candidate lemmas equals the saved word's lemma.
+- Rule layers on top of the lexicon: `SeparableVerbDetector` ("belt … op" → opbellen), `IdiomDetector`
+  (verb idioms and fixed expressions from the lexicon's `idiom` table, for a tap or a selected range)
+  and `CompoundSplitter` (never splits a word the lexicon knows). They favour precision. A separable
+  match with `.high` confidence (measured ≥ 0.97 precision) is applied automatically with an in-place
+  toggle back to the plain word; `.suggestion` matches are only offered. An idiom's meaning is shown in
+  addition to the selection's translation, and wins over a separable verb whose words it explains.
+- Translation is Apple's Translation framework only (no high-fidelity or Foundation Models path). The
+  lexicon adds to it rather than replacing it: a short dictionary meaning under a single word's
+  translation (`WordInsight.meaningText`), and confidently detected separable verbs listed as
+  `KeyPhrase`s under multi-word and sentence translations. `WordInsightBuilder` combines lexicon,
+  detectors and de/het hints (rules with precision ≥ 0.95 only) for the popover. Search and the highlighted source
   sentence go through `SavedWordDisplay`.
-- Speech goes through the `Speaker` protocol (`SpeechService.shared`; `VoiceSelection.best(for:among:)`
+- Speech goes through the `Speaker` protocol (`SpeechService.shared`; `VoiceSelection.best(among:)`
   picks the voice). Dictionary look-up goes through `DictionaryLookup` (`hasDefinition(for:)`, then
   `present(_:)` on iOS or `open(_:)` on macOS).
 - `PageImport.clean(_:isFirstPageOfNewStory:storyTitle:usesSpaces:)` holds the import rules (title

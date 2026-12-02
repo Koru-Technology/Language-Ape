@@ -20,6 +20,15 @@ struct TranslationCardContent: Equatable {
     var phase: Phase
     /// Translation of the whole context sentence, once the user asks for it. Nil until then.
     var sentence: Phase? = nil
+    /// Separable verbs in the context sentence, listed under its translation.
+    var sentenceKeyPhrases: [KeyPhrase] = []
+    /// What the lexicon knows about the selected word (de/het, forms, separable verb, compound).
+    var insight: WordInsight? = nil
+    /// True in the separable-verb reading: `source` is then the infinitive ("opbellen") rather than
+    /// the tapped word.
+    var usesSeparableVerb: Bool { insight?.reading == .separable }
+    /// True in the idiom reading: `source` is the idiom and the translation its dictionary meaning.
+    var usesIdiom: Bool { insight?.reading == .idiom }
 
     var translation: String? {
         if case .translated(let text) = phase { return text }
@@ -52,11 +61,19 @@ struct TranslationPopover: View {
     var onSpeakSentence: () -> Void = {}
     var onToggleSentence: () -> Void = {}
     var onStopSpeaking: () -> Void = {}
+    var onAcceptSeparable: () -> Void = {}
+    /// "Showing opbellen · Show belt only" ↔ "Show as opbellen".
+    var onToggleSeparable: () -> Void = {}
+    /// The idiom line: switch to the idiom, or back to the word.
+    var onToggleIdiom: () -> Void = {}
 
     @State private var hasDefinition = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let insight = content.insight, content.phase != .selecting {
+                headword(insight)
+            }
             HStack(alignment: .center, spacing: 10) {
                 translationView
                 if content.translation != nil || isSaved {
@@ -69,11 +86,20 @@ struct TranslationPopover: View {
                     .imageScale(.large)
                 }
             }
+            if let insight = content.insight, content.phase != .selecting {
+                insightDetails(insight)
+            }
             if content.phase != .selecting {
                 actions
             }
             if let sentence = content.sentence {
                 sentenceView(sentence)
+            }
+            if content.phase != .selecting, let url = content.insight?.attributionURL {
+                Link("Wiktionary · CC BY-SA 4.0", destination: url)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .accessibilityIdentifier("lexiconAttribution")
             }
         }
         .padding(.horizontal, 14)
@@ -130,6 +156,172 @@ struct TranslationPopover: View {
         }
     }
 
+    // MARK: - Lexicon insight
+
+    /// The dictionary line: "het huis · huizen · huisje", "lopen · liep · gelopen · zijn", "→ groot".
+    @ViewBuilder
+    private func headword(_ insight: WordInsight) -> some View {
+        let verbParts = insight.verbParts
+        if insight.reading == .idiom, let idiom = insight.idiom?.idiom {
+            HStack(spacing: 6) {
+                Text(idiom.phrase)
+                    .fixedSize(horizontal: false, vertical: true)
+                badge("idiom")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("insightHeadword")
+        } else if !verbParts.isEmpty {
+            HStack(spacing: 6) {
+                Text(verbParts.joined(separator: " · "))
+                    .fixedSize(horizontal: false, vertical: true)
+                if insight.shownEntry?.isSeparable == true {
+                    badge("separable")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("insightHeadword")
+        } else if !insight.shownArticles.isEmpty {
+            let parts = insight.nounParts.isEmpty ? [] : insight.nounParts
+            Text("\(Self.articleText(insight.shownArticles, guess: insight.articleIsGuess))\(parts.isEmpty ? "" : " " + parts.joined(separator: " · "))")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Self.articleAccessibilityLabel(insight))
+                .accessibilityIdentifier("insightHeadword")
+        } else if !insight.nounParts.isEmpty {
+            // A noun the lexicon has no article for (rare): still show its forms.
+            Text(insight.nounParts.joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("insightHeadword")
+        } else if let lemma = insight.lemmaNote {
+            Text("→ \(lemma)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("insightHeadword")
+        }
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(.quaternary, in: Capsule())
+    }
+
+    /// Separable suggestion or toggle, idiom line, doublet note, compound parts and de/het hint.
+    @ViewBuilder
+    private func insightDetails(_ insight: WordInsight) -> some View {
+        if let meaning = insight.meaningText {
+            Text(meaning)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("dictionaryMeaning")
+        }
+        keyPhraseList(insight.keyPhrases)
+        if let suggestion = insight.separableSuggestion {
+            Button(action: onAcceptSeparable) {
+                Label(suggestion, systemImage: "arrow.triangle.merge")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityIdentifier("separableSuggestion")
+        }
+        if let toggle = insight.separableToggleText {
+            Button(action: onToggleSeparable) {
+                Label(toggle, systemImage: insight.reading == .separable
+                      ? "arrow.triangle.branch" : "arrow.triangle.merge")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("separableToggle")
+        }
+        if let idiomLine = insight.idiomLineText {
+            Button(action: onToggleIdiom) {
+                Label(idiomLine, systemImage: insight.reading == .idiom ? "arrow.uturn.backward" : "quote.bubble")
+                    .font(.caption)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(insight.reading == .idiom ? 1 : 3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("idiomLine")
+        }
+        if insight.reading == .word {
+            wordDetails(insight)
+        }
+    }
+
+    /// "klaar te spelen → klaarspelen: to manage to get done", one line per separable verb.
+    @ViewBuilder
+    private func keyPhraseList(_ phrases: [KeyPhrase]) -> some View {
+        ForEach(phrases, id: \.self) { phrase in
+            Label(phrase.displayText, systemImage: "arrow.triangle.merge")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(phrase.displayText)
+                .accessibilityIdentifier("keyPhrase")
+        }
+    }
+
+    /// Details that only describe the tapped word itself.
+    @ViewBuilder
+    private func wordDetails(_ insight: WordInsight) -> some View {
+        if insight.articles.count > 1, !insight.articleIsGuess {
+            Text("Both \(insight.articles[0].rawValue) and \(insight.articles[1].rawValue) are correct.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if let compound = insight.compoundText {
+            Text(compound)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("compoundParts")
+        }
+        if let hint = insight.hint {
+            Label(WordInsightBuilder.hintText(for: hint), systemImage: "lightbulb")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("articleHint")
+        }
+    }
+
+    /// "het" bold in the accent color (learners most often get het-words wrong); "de" plain.
+    /// Doublets read "de/het", preferred first; guesses are prefixed with "probably".
+    static func articleText(_ articles: [Article], guess: Bool) -> Text {
+        let styled = articles.map { article -> Text in
+            switch article {
+            case .het: Text(article.rawValue).bold().foregroundStyle(Color.accentColor)
+            case .de: Text(article.rawValue).fontWeight(.medium).foregroundStyle(.primary)
+            }
+        }
+        var result = styled.first ?? Text("")
+        for next in styled.dropFirst() {
+            result = Text("\(result)/\(next)")
+        }
+        return guess ? Text("probably \(result)") : result
+    }
+
+    /// The headword as plain text, e.g. "het huis · huizen · huisje" or "probably de".
+    static func articleAccessibilityLabel(_ insight: WordInsight) -> String {
+        let articles = insight.articles.map(\.rawValue).joined(separator: "/")
+        let prefix = insight.articleIsGuess ? "probably \(articles)" : articles
+        let parts = insight.nounParts
+        return parts.isEmpty ? prefix : "\(prefix) \(parts.joined(separator: " · "))"
+    }
+
     /// Speak (tap: the selection; hold or menu: the whole sentence), translate the sentence, look up.
     private var actions: some View {
         HStack(spacing: 16) {
@@ -181,6 +373,7 @@ struct TranslationPopover: View {
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+            keyPhraseList(content.sentenceKeyPhrases)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.subheadline)

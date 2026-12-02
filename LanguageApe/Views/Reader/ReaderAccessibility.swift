@@ -26,7 +26,7 @@ nonisolated enum ReaderAccessibility {
 
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = page.text
-        tokenizer.setLanguage(NLLanguage(page.language.code))
+        tokenizer.setLanguage(.dutch)
         var result: [ClosedRange<Int>] = []
         tokenizer.enumerateTokens(in: span) { sentence, _ in
             let inside = words.filter { sentence.contains(page.tokens[$0].range.lowerBound) }

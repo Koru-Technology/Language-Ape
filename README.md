@@ -1,11 +1,11 @@
 # Language Ape
 
-Learn a language by reading real text. Photograph a page in the language you're learning, and Language Ape turns it into a story you can read. Tap a word, or drag across a phrase, to see its translation, then save it to your word list.
+Learn Dutch by reading real text. Photograph a page of Dutch, and Language Ape turns it into a story you can read. Tap a word, or drag across a phrase, to see its translation, then save it to your word list.
 
 Everything runs on your device with Apple's frameworks: Vision for text recognition, Translation for translation, and NaturalLanguage for splitting text into words. There's no account and no server, and your text never leaves the device.
 
 **Platforms:** iOS 26+ and macOS 26+ (one SwiftUI multiplatform target)
-**Languages (v1):** Spanish, Dutch and Japanese. A language becomes available once its Apple translation pack is installed, and the app offers to download it.
+**Language:** Dutch only, translated into your device language (English if your device is set to Dutch). The app needs Apple's Dutch translation pack and offers to download it on first launch.
 
 ## Building
 
@@ -33,9 +33,9 @@ See [TESTING.md](TESTING.md) for the test layers and how to add tests.
 
 ```
 LanguageApe/
-  Models/      SwiftData models: Story, StoryPage, SavedWord, plus StudyLanguage
-  Services/    OCR, tokenizing, translation, language-pack availability
-  Views/       Library, Capture, Reader, Vocabulary, Languages
+  Models/      SwiftData models: Story, StoryPage, SavedWord, plus Dutch (language constants)
+  Services/    OCR, tokenizing, Dutch word forms, translation, speech, app state
+  Views/       Library, Capture, Reader, Vocabulary, Onboarding, Setup (Dutch pack download)
   Support/     Cross-platform helpers
 LanguageApeTests/              Fast unit tests (Swift Testing)
 LanguageApeIntegrationTests/   Real OCR, import pipeline, real translation
@@ -45,6 +45,18 @@ scripts/test                   Test runner used locally and in CI
 
 See [CONVENTIONS.md](CONVENTIONS.md) for the architecture rules contributors follow.
 
+## Dutch lexicon
+
+The app ships a Dutch lexicon (`LanguageApe/Resources/Lexicon/lexicon.sqlite`, about 14 MB): base
+forms, de/het, plurals, diminutives, verb forms, separable verbs and word frequency. It is built by
+`tools/lexicon/build_lexicon.py` from Wiktionary (via Wiktextract/kaikki.org), Open Dutch WordNet and
+OpenSubtitles word frequencies; see [tools/lexicon/README.md](tools/lexicon/README.md) to rebuild it.
+
+The lexicon database is licensed separately from the code, under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with attribution to Wiktionary
+contributors and the other sources listed in
+[LanguageApe/Resources/Lexicon/README.md](LanguageApe/Resources/Lexicon/README.md).
+
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE)
+Code: [GNU Affero General Public License v3.0](LICENSE). Lexicon data: CC BY-SA 4.0 (see above).

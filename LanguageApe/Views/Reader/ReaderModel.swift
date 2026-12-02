@@ -18,6 +18,9 @@ final class ReaderModel {
     private(set) var card: TranslationCardContent?
     /// Token indices of saved words and phrases on the current page.
     private(set) var highlighted: Set<Int> = []
+    /// Tokens highlighted together with the selection: both parts of a separable verb ("bel … op")
+    /// or an idiom's words, in those readings. Cleared whenever the card changes selection or closes.
+    private(set) var linkedTokens: Set<Int> = []
     var showInstallSheet = false
     /// Paragraph at the top of the screen, bound to the scroll view's position. Nil means the top
     /// of the page. Saved to the story as the reader scrolls, and restored when it reopens.
@@ -36,7 +39,6 @@ final class ReaderModel {
         self.pageIndex = story.resumePageIndex
     }
 
-    var language: StudyLanguage { story.language }
     var pages: [StoryPage] { story.sortedPages }
 
     var currentPage: StoryPage? {
@@ -71,10 +73,11 @@ final class ReaderModel {
         }
         translationTask?.cancel()
         card = nil
+        linkedTokens = []
         frames.frames = [:]
         if let currentPage {
             let paragraphs = PageCleaner.clean(currentPage.paragraphs, title: story.title)
-            let newPage = ReaderPage(paragraphs: paragraphs, language: language)
+            let newPage = ReaderPage(paragraphs: paragraphs)
             page = newPage
             selection = SelectionModel(page: newPage)
         } else {
@@ -85,7 +88,7 @@ final class ReaderModel {
         updateReadingPosition()
     }
 
-    /// The saved words for this story's language changed. Each term also highlights its other
+    /// The saved words changed. Each term also highlights its other
     /// forms (see `Lemmatizer`).
     func updateSavedTerms(_ terms: [SavedTerm]) {
         savedTerms = terms
@@ -171,6 +174,7 @@ final class ReaderModel {
         guard var model = selection else { return }
         if !model.isDragging {
             translationTask?.cancel()
+            linkedTokens = []
             model.beginDrag(at: start, frames: frames.frames)
         }
         model.updateDrag(to: location, frames: frames.frames)
@@ -190,23 +194,57 @@ final class ReaderModel {
     func closeCard() {
         translationTask?.cancel()
         card = nil
+        linkedTokens = []
         selection?.clear()
     }
 
     // MARK: - Translation
 
     /// Translate the current selection. Tests can await `translationTask` for the result.
+    /// A confidently detected split separable verb is applied straight away (see `WordInsight.reading`).
     func translateSelection() {
         guard let model = selection, let text = model.selectedText else { return }
+        let insight = model.selection.flatMap { insightBuilder.insight(for: $0, in: model.page) }
+        present(text: text, context: model.context ?? "", insight: insight)
+    }
+
+    /// Show the card for the insight's current reading: the tapped word, the separable verb's
+    /// infinitive, or the idiom with its dictionary meaning. Without an insight, plain `text`.
+    private func present(text: String, context: String, insight: WordInsight?) {
+        linkedTokens = insight?.linkedTokens ?? []
+        switch insight?.reading {
+        case .separable?:
+            if let lemma = insight?.separable?.entry.lemma {
+                startTranslation(of: lemma, context: context, insight: insight)
+            }
+        case .idiom?:
+            if let idiom = insight?.idiom?.idiom {
+                // The idiom's meaning comes from the dictionary; no translation needed.
+                translationTask?.cancel()
+                translationTask = nil
+                var content = TranslationCardContent(source: idiom.phrase, context: context,
+                                                     phase: .translated(idiom.gloss))
+                content.insight = insight
+                card = content
+            }
+        case .word?, nil:
+            startTranslation(of: text, context: context, insight: insight)
+        }
+    }
+
+    /// Show the card for `text` and translate it (from the cache when possible).
+    private func startTranslation(of text: String, context: String, insight: WordInsight?) {
         translationTask?.cancel()
         translationTask = nil
 
-        let context = model.context ?? ""
+        var content = TranslationCardContent(source: text, context: context, phase: .loading)
+        content.insight = insight
         if let cached = translator.cachedTranslation(of: text) {
-            card = TranslationCardContent(source: text, context: context, phase: .translated(cached))
+            content.phase = .translated(cached)
+            card = content
             return
         }
-        card = TranslationCardContent(source: text, context: context, phase: .loading)
+        card = content
         translationTask = Task {
             let result = await translator.translate(text)
             guard !Task.isCancelled, card?.source == text else { return }
@@ -214,7 +252,7 @@ final class ReaderModel {
             case .success(let translation):
                 card?.phase = .translated(translation)
             case .failure(.notInstalled):
-                card?.phase = .failed("\(language.displayName) isn't downloaded.")
+                card?.phase = .failed("\(Dutch.displayName) isn't downloaded.")
                 showInstallSheet = true
             case .failure(.other(let message)):
                 card?.phase = .failed(message)
@@ -222,20 +260,62 @@ final class ReaderModel {
         }
     }
 
+    /// The popover's Retry: translate the card's text again, in the same reading.
+    func retryTranslation() {
+        if let card, let insight = card.insight {
+            present(text: insight.word, context: card.context, insight: insight)
+        } else {
+            translateSelection()
+        }
+    }
+
+    // MARK: - Word insight
+    // The lexicon's view of the selected word: de/het, forms, separable verbs, compounds.
+
+    /// Builds the popover's grammar insight. Tests inject one with an `InMemoryLexicon`.
+    @ObservationIgnored var insightBuilder = WordInsightBuilder()
+
+    /// Switch the popover to another reading of the same selection, in place: the tapped word, the
+    /// separable verb it's part of, or the idiom around it. Readings that don't apply are ignored.
+    func setReading(_ reading: WordInsight.Reading) {
+        guard let content = card, var insight = content.insight, insight.reading != reading else { return }
+        switch reading {
+        case .separable: guard insight.offersSeparable else { return }
+        case .idiom: guard insight.idiom != nil else { return }
+        case .word: break
+        }
+        insight.reading = reading
+        present(text: insight.word, context: content.context, insight: insight)
+    }
+
+    /// Accept the "bel … op → opbellen?" suggestion: highlight both parts, and translate and save
+    /// the separable verb's infinitive instead of the tapped word.
+    func acceptSeparableVerb() { setReading(.separable) }
+
+    /// The separable toggle: "Showing opbellen · Show belt only" ↔ "Show as opbellen".
+    func toggleSeparableReading() {
+        setReading(card?.insight?.reading == .separable ? .word : .separable)
+    }
+
+    /// The idiom line: switch to the idiom, or back to the tapped word.
+    func toggleIdiomReading() {
+        setReading(card?.insight?.reading == .idiom ? .word : .idiom)
+    }
+
     // MARK: - Saving
 
     func isSaved(_ content: TranslationCardContent, savedKeys: Set<String>) -> Bool {
-        savedKeys.contains(SavedWord.makeKey(term: content.source, language: language))
+        savedKeys.contains(SavedWord.makeKey(term: content.source))
     }
 
     /// Save the popover's text and translation, or remove it if it's already saved.
     func toggleSave(_ content: TranslationCardContent, in modelContext: ModelContext) {
-        let key = SavedWord.makeKey(term: content.source, language: language)
+        let key = SavedWord.makeKey(term: content.source)
         let descriptor = FetchDescriptor<SavedWord>(predicate: #Predicate { $0.key == key })
         if let existing = try? modelContext.fetch(descriptor).first {
             modelContext.delete(existing)
         } else if let translation = content.translation {
-            SavedWord.upsert(term: content.source, translation: translation, language: language,
+            SavedWord.upsert(term: content.source, translation: translation,
                              context: content.context, storyID: story.id, in: modelContext)
         }
     }
@@ -255,6 +335,9 @@ final class ReaderModel {
         sentenceTask = nil
         let sentence = content.context
         let source = content.source
+        if let model = selection, let index = model.selection?.lowerBound {
+            card?.sentenceKeyPhrases = insightBuilder.sentenceKeyPhrases(around: index, in: model.page)
+        }
 
         if let cached = translator.cachedTranslation(of: sentence) {
             card?.sentence = .translated(cached)
@@ -269,7 +352,7 @@ final class ReaderModel {
             case .success(let translation):
                 card?.sentence = .translated(translation)
             case .failure(.notInstalled):
-                card?.sentence = .failed("\(language.displayName) isn't downloaded.")
+                card?.sentence = .failed("\(Dutch.displayName) isn't downloaded.")
                 showInstallSheet = true
             case .failure(.other(let message)):
                 card?.sentence = .failed(message)
@@ -290,13 +373,13 @@ final class ReaderModel {
     /// Speak the selected word or phrase.
     func speakSelection() {
         guard let text = card?.source ?? selection?.selectedText else { return }
-        speaker.speak(text, language: language)
+        speaker.speak(text)
     }
 
     /// Speak the whole sentence around the selection.
     func speakSentence() {
         guard let sentence = card?.context, !sentence.isEmpty else { return }
-        speaker.speak(sentence, language: language)
+        speaker.speak(sentence)
     }
 
     func stopSpeaking() {

@@ -9,22 +9,20 @@ import UIKit
 /// Launch-time setup for UI tests, so they run against known data without real translation packs.
 ///
 /// Enabled by the `-ui-testing` launch argument. Options come from environment variables:
-/// - `UITEST_LANGUAGE`: `es`, `nl` or `ja` (default `es`); `none` starts at the first-launch picker.
-/// - `UITEST_PACKS`: `installed` (default), `downloadable` or `unsupported`, for every language.
+/// - `UITEST_PACKS`: `installed` (default), `downloadable` or `unsupported`: the Dutch pack's status.
 /// - `UITEST_TRANSLATION`: `ok` (default, `FakeTranslator`), `notInstalled` or `error`.
-/// - `UITEST_SEED`: `samples` (default: one sample story per language plus a two-page Spanish
-///   story) or `empty`.
+/// - `UITEST_SEED`: `samples` (default: the Dutch sample stories plus a two-page story whose first
+///   page has a placeholder photo) or `empty`.
 /// - `UITEST_ONBOARDING`: `skip` (default, marks the first-run tips as seen) or `show`.
 ///
 /// Data is in memory and settings live in a throwaway defaults suite, so the user's library on a
 /// real device is never touched. Compiled into Debug builds only.
 struct UITestingConfiguration {
     static let launchArgument = "-ui-testing"
-    static let twoPageStoryTitle = "Dos páginas"
+    static let twoPageStoryTitle = "Twee pagina's"
 
     enum Translation: String { case ok, notInstalled, error }
 
-    var language: StudyLanguage?
     var packs: PackStatus
     var translation: Translation
     var seedSamples: Bool
@@ -34,14 +32,12 @@ struct UITestingConfiguration {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains(launchArgument) else { return nil }
         let env = process.environment
-        let languageValue = env["UITEST_LANGUAGE"] ?? "es"
         let packs: PackStatus = switch env["UITEST_PACKS"] {
         case "downloadable": .downloadable
         case "unsupported": .unsupported
         default: .installed
         }
         return UITestingConfiguration(
-            language: languageValue == "none" ? nil : StudyLanguage(rawValue: languageValue) ?? .spanish,
             packs: packs,
             translation: env["UITEST_TRANSLATION"].flatMap(Translation.init) ?? .ok,
             seedSamples: env["UITEST_SEED"] != "empty",
@@ -49,10 +45,9 @@ struct UITestingConfiguration {
     }
 
     func makeAppState() -> AppState {
-        let suite = "technology.koru.languageape.uitesting"
+        let suite = "technology.koru.language-ape.uitesting"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
-        if let language { defaults.set(language.rawValue, forKey: AppState.languageKey) }
         defaults.set(!showOnboarding, forKey: AppState.onboardingKey)
 
         let packs = packs
@@ -62,26 +57,26 @@ struct UITestingConfiguration {
         case .error: .other("Translation failed.")
         }
         return AppState(defaults: defaults,
-                        nativeLanguage: Locale.Language(identifier: "en"),
-                        statusProvider: { _, _ in packs },
-                        translatorFactory: { _, _ in FakeTranslator(failure: failure) })
+                        translationTarget: Locale.Language(identifier: "en"),
+                        statusProvider: { _ in packs },
+                        translatorFactory: { _ in FakeTranslator(failure: failure) })
     }
 
     func makeContainer() throws -> ModelContainer {
         let container = try ModelContainer.languageApe(inMemory: true)
         guard seedSamples else { return container }
         let context = container.mainContext
-        for language in StudyLanguage.allCases {
-            let sample = SampleStories.sample(for: language)
-            let story = Story(title: sample.title, language: language)
+        for (offset, sample) in SampleStories.all.enumerated() {
+            let story = Story(title: sample.title)
+            story.createdAt = Date.now.addingTimeInterval(-Double(offset))   // first sample is newest
             context.insert(story)
             story.appendPage(text: sample.text, imageData: nil)
         }
-        let twoPages = Story(title: Self.twoPageStoryTitle, language: .spanish)
+        let twoPages = Story(title: Self.twoPageStoryTitle)
         twoPages.createdAt = .distantPast
         context.insert(twoPages)
-        twoPages.appendPage(text: "Esta es la primera página.", imageData: Self.placeholderPhoto())
-        twoPages.appendPage(text: "Esta es la segunda página.", imageData: nil)
+        twoPages.appendPage(text: "Dit is de eerste pagina.", imageData: Self.placeholderPhoto())
+        twoPages.appendPage(text: "Dit is de tweede pagina.", imageData: nil)
         try context.save()
         return container
     }

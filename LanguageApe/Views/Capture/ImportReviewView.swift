@@ -6,7 +6,6 @@ struct ImportReviewView: View {
     let images: [Data]
     var appendingTo: Story? = nil
 
-    @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
@@ -15,7 +14,6 @@ struct ImportReviewView: View {
     @State private var titleEdited = false
     @State private var saveError: String?
 
-    private var language: StudyLanguage { appendingTo?.language ?? appState.language }
 
     private var isRecognizing: Bool {
         pages.contains { $0.state == .pending || $0.state == .recognizing }
@@ -119,7 +117,7 @@ struct ImportReviewView: View {
         let data = pages[index].imageData
         let outcome: Result<RecognizedPage, Error>
         do {
-            outcome = .success(try await TextRecognizer.recognizePage(imageData: data, language: language))
+            outcome = .success(try await TextRecognizer.recognizePage(imageData: data))
         } catch {
             outcome = .failure(error)
         }
@@ -130,8 +128,7 @@ struct ImportReviewView: View {
             // Drop the title heading and page numbers; the reader shows the title in the nav bar.
             let result = PageImport.clean(recognized,
                                           isFirstPageOfNewStory: index == 0 && appendingTo == nil,
-                                          storyTitle: cleaningTitle,
-                                          usesSpaces: language.usesSpaces)
+                                          storyTitle: cleaningTitle)
             if let suggested = result.suggestedTitle, !titleEdited { title = suggested }
             pages[index].text = result.text
             pages[index].state = .done
@@ -148,7 +145,7 @@ struct ImportReviewView: View {
             for (text, image) in cleaned { story.appendPage(text: text, imageData: image) }
         } else {
             let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let story = Story(title: trimmedTitle.isEmpty ? "Untitled" : trimmedTitle, language: language)
+            let story = Story(title: trimmedTitle.isEmpty ? "Untitled" : trimmedTitle)
             modelContext.insert(story)
             for (text, image) in cleaned { story.appendPage(text: text, imageData: image) }
         }

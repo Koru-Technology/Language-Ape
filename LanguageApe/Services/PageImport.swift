@@ -15,26 +15,25 @@ nonisolated enum PageImport {
     ///   start of the cleaned text.
     /// - On other pages, paragraphs matching `storyTitle` and page numbers are removed.
     static func clean(_ recognized: RecognizedPage, isFirstPageOfNewStory: Bool,
-                      storyTitle: String?, usesSpaces: Bool) -> Result {
+                      storyTitle: String?) -> Result {
         guard isFirstPageOfNewStory else {
             return Result(text: PageCleaner.clean(text: recognized.text, title: storyTitle), suggestedTitle: nil)
         }
         let heading = PageCleaner.detectTitle(in: PageCleaner.paragraphs(of: recognized.text),
                                               visionTitle: recognized.title)
         let text = PageCleaner.clean(text: recognized.text, title: heading)
-        let title = defaultTitle(from: heading ?? PageCleaner.clean(text: recognized.text, title: nil),
-                                 usesSpaces: usesSpaces)
+        let title = defaultTitle(from: heading ?? PageCleaner.clean(text: recognized.text, title: nil))
         return Result(text: text, suggestedTitle: title)
     }
 
     /// The first non-empty line of the text, cut to about 60 characters.
-    static func defaultTitle(from text: String, usesSpaces: Bool, limit: Int = 60) -> String {
+    static func defaultTitle(from text: String, limit: Int = 60) -> String {
         let line = text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
         guard line.count > limit else { return line }
         var cut = String(line.prefix(limit))
-        if usesSpaces, let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > limit / 2 {
+        if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > limit / 2 {
             cut = String(cut[..<space])
         }
         return cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"

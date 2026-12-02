@@ -28,8 +28,7 @@ struct ReaderView: View {
     private static let pagePadding: CGFloat = 24
 
     init(story: Story, translator: any Translator) {
-        let code = story.languageCode
-        _savedWords = Query(filter: #Predicate<SavedWord> { $0.languageCode == code })
+        _savedWords = Query(filter: #Predicate<SavedWord> { $0.languageCode == "nl" })
         _model = State(initialValue: ReaderModel(story: story, translator: translator))
     }
 
@@ -75,7 +74,7 @@ struct ReaderView: View {
         .onExitCommand { model.closeCard() }
         #endif
         .sheet(isPresented: $model.showInstallSheet) {
-            InstallLanguageSheet(language: story.language)
+            InstallDutchSheet()
         }
         .sheet(isPresented: $showOriginal) { originalPhotoSheet }
     }
@@ -152,6 +151,7 @@ struct ReaderView: View {
                 ParagraphView(page: page,
                               tokenIndices: page.paragraphs[index],
                               selection: model.selection?.selection,
+                              linked: model.linkedTokens,
                               underlined: model.highlighted,
                               font: font,
                               lineSpacing: fontSize * 0.45,
@@ -171,11 +171,14 @@ struct ReaderView: View {
                 TranslationPopover(content: card,
                                    isSaved: model.isSaved(card, savedKeys: savedKeys),
                                    onToggleSave: { model.toggleSave(card, in: modelContext) },
-                                   onRetry: model.translateSelection,
+                                   onRetry: model.retryTranslation,
                                    onSpeak: model.speakSelection,
                                    onSpeakSentence: model.speakSentence,
                                    onToggleSentence: model.toggleSentenceTranslation,
-                                   onStopSpeaking: model.stopSpeaking)
+                                   onStopSpeaking: model.stopSpeaking,
+                                   onAcceptSeparable: model.acceptSeparableVerb,
+                                   onToggleSeparable: model.toggleSeparableReading,
+                                   onToggleIdiom: model.toggleIdiomReading)
             }
             .transition(.opacity)
         }

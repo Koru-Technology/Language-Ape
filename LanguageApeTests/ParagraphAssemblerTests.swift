@@ -10,13 +10,13 @@ struct ParagraphAssemblerTests {
 
     @Test func groupsLinesByVerticalGap() {
         let lines = [
-            line("Primera línea del", top: 0.90),
-            line("primer párrafo.", top: 0.86),
-            line("Segundo párrafo", top: 0.70),   // gap 0.13 > 1.5 × 0.03
-            line("continúa aquí.", top: 0.66),
+            line("Eerste regel van de", top: 0.90),
+            line("eerste alinea.", top: 0.86),
+            line("Tweede alinea", top: 0.70),   // gap 0.13 > 1.5 × 0.03
+            line("gaat hier verder.", top: 0.66),
         ]
         let paragraphs = ParagraphAssembler.paragraphs(from: lines, joinHyphens: true, separator: " ")
-        #expect(paragraphs == ["Primera línea del primer párrafo.", "Segundo párrafo continúa aquí."])
+        #expect(paragraphs == ["Eerste regel van de eerste alinea.", "Tweede alinea gaat hier verder."])
     }
 
     @Test func sortsLinesTopToBottom() {
@@ -29,9 +29,9 @@ struct ParagraphAssemblerTests {
     }
 
     @Test func ignoresBlankLines() {
-        let lines = [line("Hola", top: 0.9), line("   ", top: 0.87), line("mundo", top: 0.86)]
+        let lines = [line("Hallo", top: 0.9), line("   ", top: 0.87), line("wereld", top: 0.86)]
         let paragraphs = ParagraphAssembler.paragraphs(from: lines, joinHyphens: true, separator: " ")
-        #expect(paragraphs == ["Hola mundo"])
+        #expect(paragraphs == ["Hallo wereld"])
     }
 
     @Test func emptyInputGivesNoParagraphs() {
@@ -56,18 +56,7 @@ struct ParagraphAssemblerTests {
     }
 
     @Test func standaloneDashIsNotAHyphenation() {
-        let joined = ParagraphAssembler.joinLines(["Dijo —", "y luego se fue."], joinHyphens: true, separator: " ")
-        #expect(joined == "Dijo — y luego se fue.")
-    }
-
-    @Test func japaneseLinesJoinWithoutSeparator() {
-        let joined = ParagraphAssembler.joinLines(["私は毎朝コーヒーを", "飲みます。"], joinHyphens: false, separator: "")
-        #expect(joined == "私は毎朝コーヒーを飲みます。")
-    }
-
-    @Test func japaneseParagraphsFromLines() {
-        let lines = [line("今日は", top: 0.9), line("いい天気です。", top: 0.86)]
-        let paragraphs = ParagraphAssembler.paragraphs(from: lines, joinHyphens: false, separator: "")
-        #expect(paragraphs == ["今日はいい天気です。"])
+        let joined = ParagraphAssembler.joinLines(["Hij zei —", "en toen ging hij weg."], joinHyphens: true, separator: " ")
+        #expect(joined == "Hij zei — en toen ging hij weg.")
     }
 }

@@ -1,35 +1,26 @@
 import SwiftData
 import SwiftUI
 
-/// Saved words for `appState.language`, newest first, searchable, deletable.
+/// Saved words, newest first, searchable, deletable.
 struct VocabularyView: View {
-    @Environment(AppState.self) private var appState
     @State private var searchText = ""
 
     var body: some View {
-        SavedWordList(language: appState.language, searchText: searchText)
-            .id(appState.language)
+        SavedWordList(searchText: searchText)
             .navigationTitle("Saved Words")
             .searchable(text: $searchText, prompt: "Search words, translations or notes")
     }
 }
 
 private struct SavedWordList: View {
-    let language: StudyLanguage
     let searchText: String
-    @Query private var words: [SavedWord]
+    /// Only Dutch words: libraries from when the app had several languages may hold others.
+    @Query(filter: #Predicate<SavedWord> { $0.languageCode == "nl" },
+           sort: [SortDescriptor(\SavedWord.createdAt, order: .reverse)])
+    private var words: [SavedWord]
     @Environment(\.modelContext) private var modelContext
     @State private var selection: SavedWord.ID?
     @State private var detail: SavedWord?
-
-    init(language: StudyLanguage, searchText: String) {
-        self.language = language
-        self.searchText = searchText
-        let code = language.code
-        _words = Query(
-            filter: #Predicate<SavedWord> { $0.languageCode == code },
-            sort: [SortDescriptor(\SavedWord.createdAt, order: .reverse)])
-    }
 
     private var filtered: [SavedWord] {
         words.filter {
@@ -147,7 +138,7 @@ private struct SavedWordDetail: View {
                 }
                 if !word.context.isEmpty {
                     Section("Context") {
-                        Text(SavedWordDisplay.highlightedContext(of: word.savedTerm, language: word.language))
+                        Text(SavedWordDisplay.highlightedContext(of: word.savedTerm))
                             .textSelection(.enabled)
                     }
                 }

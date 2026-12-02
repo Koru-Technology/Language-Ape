@@ -46,7 +46,7 @@ nonisolated enum OnboardingStep: Int, CaseIterable, Identifiable {
     var isLast: Bool { self == Self.allCases.last }
 }
 
-/// First-run tips, shown once after a language is ready (see `AppState.shouldShowOnboarding`).
+/// First-run tips, shown once after the Dutch pack is installed (see `AppState.shouldShowOnboarding`).
 struct OnboardingView: View {
     let onFinish: () -> Void
 

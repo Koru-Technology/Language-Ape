@@ -1,12 +1,10 @@
 import SwiftUI
 @preconcurrency import Translation
 
-/// Explains that `language` needs its translation pack, triggers the system download prompt via
-/// `.translationTask { try await $0.prepareTranslation() }`, then calls `appState.refreshStatuses()`
-/// and dismisses itself once the pack is installed.
-struct InstallLanguageSheet: View {
-    let language: StudyLanguage
-
+/// Explains that Language Ape needs Apple's Dutch translation pack, triggers the system download
+/// prompt via `.translationTask { try await $0.prepareTranslation() }`, then calls
+/// `appState.refreshStatus()` and dismisses itself once the pack is installed.
+struct InstallDutchSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     @State private var config: TranslationSession.Configuration?
@@ -18,12 +16,12 @@ struct InstallLanguageSheet: View {
         // Scrolls so the content isn't clipped at the largest Dynamic Type sizes.
         ScrollView {
         VStack(spacing: 20) {
-            Text(language.flag)
+            Text("🇳🇱")
                 .font(.system(size: flagSize))
                 .accessibilityHidden(true)
-            Text("Download \(language.displayName)")
+            Text("Download \(Dutch.displayName)")
                 .font(.title2.bold())
-            Text("Language Ape translates words with Apple's on-device \(language.displayName) language pack. Once it's downloaded, translations work offline and your text never leaves this device.")
+            Text("Language Ape translates words with Apple's on-device \(Dutch.displayName) language pack. Once it's downloaded, translations work offline and your text never leaves this device.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
 
@@ -44,7 +42,7 @@ struct InstallLanguageSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(isWorking || appState.status(of: language) == .unsupported)
+            .disabled(isWorking || appState.packStatus == .unsupported)
 
             Text(Self.manageHint)
                 .font(.footnote)
@@ -68,8 +66,8 @@ struct InstallLanguageSheet: View {
         }
         .task {
             // Already installed (e.g. via Settings)? Nothing to do.
-            await appState.refreshStatuses()
-            if appState.status(of: language) == .installed { dismiss() }
+            await appState.refreshStatus()
+            if appState.isDutchInstalled { dismiss() }
         }
         #if os(iOS)
         .presentationDetents([.medium, .large])
@@ -80,21 +78,21 @@ struct InstallLanguageSheet: View {
         message = nil
         isWorking = true
         if config == nil {
-            config = .init(source: language.localeLanguage, target: appState.nativeLanguage)
+            config = .init(source: Dutch.language, target: appState.translationTarget)
         } else {
             config?.invalidate()   // re-run the translation task after a failed attempt
         }
     }
 
     private func finish(error: Error?) async {
-        await appState.refreshStatuses()
+        await appState.refreshStatus()
         isWorking = false
-        if appState.status(of: language) == .installed {
+        if appState.isDutchInstalled {
             dismiss()
         } else if let error {
             message = "The download didn't finish: \(error.localizedDescription)"
         } else {
-            message = "The language isn't installed yet. If the download is still running, try again in a moment."
+            message = "Dutch isn't installed yet. If the download is still running, try again in a moment."
         }
     }
 

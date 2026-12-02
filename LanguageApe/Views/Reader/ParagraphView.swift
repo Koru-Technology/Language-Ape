@@ -23,6 +23,8 @@ struct ParagraphView: View {
     let page: ReaderPage
     let tokenIndices: [Int]
     let selection: ClosedRange<Int>?
+    /// Highlighted like the selection: the other part of an accepted separable verb ("bel … op").
+    var linked: Set<Int> = []
     let underlined: Set<Int>
     let font: Font
     let lineSpacing: CGFloat
@@ -58,7 +60,7 @@ struct ParagraphView: View {
     @ViewBuilder
     private func tokenView(_ index: Int) -> some View {
         let token = page.tokens[index]
-        let isSelected = selection?.contains(index) == true
+        let isSelected = selection?.contains(index) == true || linked.contains(index)
         let label = Text(token.text)
             .font(font)
             .foregroundStyle(.primary)

@@ -12,17 +12,17 @@ struct ReaderPositionTests {
         container = try ModelContainer.languageApe(inMemory: true)
     }
 
-    private func makeStory(pages: [String], title: String = "Cuento") -> Story {
-        let story = Story(title: title, language: .spanish)
+    private func makeStory(pages: [String], title: String = "Verhaal") -> Story {
+        let story = Story(title: title)
         context.insert(story)
         for text in pages { story.appendPage(text: text, imageData: nil) }
         return story
     }
 
-    private static let threeParagraphs = "Uno uno.\n\nDos dos.\n\nTres tres."
+    private static let threeParagraphs = "Een een.\n\nTwee twee.\n\nDrie drie."
 
     @Test func newStoryOpensAtTheTopOfTheFirstPage() {
-        let story = makeStory(pages: [Self.threeParagraphs, "Otra página."])
+        let story = makeStory(pages: [Self.threeParagraphs, "Andere pagina."])
         let model = ReaderModel(story: story, translator: FakeTranslator())
         model.rebuildPage()
         #expect(model.pageIndex == 0)
@@ -30,7 +30,7 @@ struct ReaderPositionTests {
     }
 
     @Test func pagingSavesThePage() {
-        let story = makeStory(pages: ["Primera.", "Segunda.", "Tercera."])
+        let story = makeStory(pages: ["Eerste.", "Tweede.", "Derde."])
         let model = ReaderModel(story: story, translator: FakeTranslator())
         model.rebuildPage()
         model.goForward()
@@ -54,7 +54,7 @@ struct ReaderPositionTests {
     }
 
     @Test func reopeningRestoresPageAndParagraph() {
-        let story = makeStory(pages: ["Primera.", Self.threeParagraphs])
+        let story = makeStory(pages: ["Eerste.", Self.threeParagraphs])
         let first = ReaderModel(story: story, translator: FakeTranslator())
         first.rebuildPage()
         first.goForward()
@@ -95,7 +95,7 @@ struct ReaderPositionTests {
     }
 
     @Test func savedPositionPastTheEndIsClamped() {
-        let story = makeStory(pages: ["Primera.", "Segunda."])
+        let story = makeStory(pages: ["Eerste.", "Tweede."])
         story.lastPageIndex = 7
         story.lastParagraphIndex = 9
         let model = ReaderModel(story: story, translator: FakeTranslator())
@@ -106,7 +106,7 @@ struct ReaderPositionTests {
     }
 
     @Test func readingProgressText() {
-        let story = makeStory(pages: ["Uno.", "Dos.", "Tres."])
+        let story = makeStory(pages: ["Een.", "Twee.", "Drie."])
         #expect(story.readingProgress == "Page 1 of 3")
         story.lastPageIndex = 2
         #expect(story.readingProgress == "Page 3 of 3")
@@ -115,9 +115,9 @@ struct ReaderPositionTests {
     }
 
     @Test func continueReadingIsTheMostRecentlyOpenedStoryWithPages() {
-        let never = makeStory(pages: ["Uno."], title: "Nunca")
-        let older = makeStory(pages: ["Uno."], title: "Antigua")
-        let newer = makeStory(pages: ["Uno."], title: "Nueva")
+        let never = makeStory(pages: ["Een."], title: "Nooit")
+        let older = makeStory(pages: ["Een."], title: "Oud")
+        let newer = makeStory(pages: ["Een."], title: "Nieuw")
         let empty = makeStory(pages: [], title: "Vacía")
         older.lastOpenedAt = Date(timeIntervalSince1970: 1_000)
         newer.lastOpenedAt = Date(timeIntervalSince1970: 2_000)

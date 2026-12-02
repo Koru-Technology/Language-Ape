@@ -17,7 +17,7 @@ final class PhotoPanelUITests: UITestCase {
         if UIDevice.current.userInterfaceIdiom == .pad {
             // Wide screen: the photo sits beside the text, which stays readable and tappable.
             XCTAssertTrue(app.otherElements["originalPhotoPanel"].exists || image.exists)
-            XCTAssertTrue(word("primera").exists, "Text should stay visible beside the photo")
+            XCTAssertTrue(word("eerste").exists, "Text should stay visible beside the photo")
             photoButton.tap()
             XCTAssertTrue(waitForDisappearance(image), "Toggling the button should hide the panel")
         } else {
@@ -30,8 +30,8 @@ final class PhotoPanelUITests: UITestCase {
 
     func testNoPhotoButtonWithoutPhoto() {
         launchApp()
-        openStory(Stories.spanish)
-        XCTAssertTrue(word("mercado").waitForExistence(timeout: Self.timeout))
+        openStory(Stories.market)
+        XCTAssertTrue(word("markt").waitForExistence(timeout: Self.timeout))
         XCTAssertFalse(photoButton.exists)
     }
 }

@@ -7,7 +7,7 @@ enum TranslationFailure: Error, Equatable {
     case other(String)
 }
 
-/// Translates text from a study language into the user's language. The reader depends on this
+/// Translates Dutch text into the user's language. The reader depends on this
 /// protocol, not on `TranslationService`, so tests and UI-testing mode can supply a fake.
 protocol Translator: AnyObject {
     /// A previous result for `text`, if any, so the reader can show it without a loading state.
@@ -20,14 +20,12 @@ protocol Translator: AnyObject {
 final class TranslationService: Translator {
     typealias Failure = TranslationFailure
 
-    let source: StudyLanguage
     let target: Locale.Language
 
     @ObservationIgnored private var session: TranslationSession?
     @ObservationIgnored private var cache: [String: String] = [:]
 
-    init(source: StudyLanguage, target: Locale.Language) {
-        self.source = source
+    init(target: Locale.Language) {
         self.target = target
     }
 
@@ -36,7 +34,7 @@ final class TranslationService: Translator {
     func translate(_ text: String) async -> Result<String, Failure> {
         if let cached = cache[text] { return .success(cached) }
         do {
-            let session = self.session ?? TranslationSession(installedSource: source.localeLanguage, target: target)
+            let session = self.session ?? TranslationSession(installedSource: Dutch.language, target: target)
             self.session = session
             let response = try await session.translate(text)
             cache[text] = response.targetText

@@ -13,7 +13,7 @@ struct PageEditingTests {
     }
 
     private func makeStory(_ texts: [String]) -> Story {
-        let story = Story(title: "Cuento", language: .spanish)
+        let story = Story(title: "Verhaal")
         context.insert(story)
         for text in texts { story.appendPage(text: text, imageData: nil) }
         return story
@@ -23,16 +23,16 @@ struct PageEditingTests {
     private func indexes(_ story: Story) -> [Int] { story.sortedPages.map(\.index) }
 
     @Test func moveLastPageToFront() {
-        let story = makeStory(["uno", "dos", "tres"])
+        let story = makeStory(["een", "twee", "drie"])
         story.movePages(fromOffsets: [2], toOffset: 0)
-        #expect(texts(story) == ["tres", "uno", "dos"])
+        #expect(texts(story) == ["drie", "een", "twee"])
         #expect(indexes(story) == [0, 1, 2])
     }
 
     @Test func moveFirstPageToEnd() {
-        let story = makeStory(["uno", "dos", "tres"])
+        let story = makeStory(["een", "twee", "drie"])
         story.movePages(fromOffsets: [0], toOffset: 3)
-        #expect(texts(story) == ["dos", "tres", "uno"])
+        #expect(texts(story) == ["twee", "drie", "een"])
         #expect(indexes(story) == [0, 1, 2])
     }
 
@@ -51,51 +51,51 @@ struct PageEditingTests {
     }
 
     @Test func deleteMiddlePageReindexes() throws {
-        let story = makeStory(["uno", "dos", "tres"])
+        let story = makeStory(["een", "twee", "drie"])
         story.deletePage(story.sortedPages[1])
         try context.save()
-        #expect(texts(story) == ["uno", "tres"])
+        #expect(texts(story) == ["een", "drie"])
         #expect(indexes(story) == [0, 1])
         #expect(try context.fetchCount(FetchDescriptor<StoryPage>()) == 2, "The page must be deleted, not orphaned")
     }
 
     @Test func deleteFirstPageReindexes() {
-        let story = makeStory(["uno", "dos", "tres"])
+        let story = makeStory(["een", "twee", "drie"])
         story.deletePage(story.sortedPages[0])
-        #expect(texts(story) == ["dos", "tres"])
+        #expect(texts(story) == ["twee", "drie"])
         #expect(indexes(story) == [0, 1])
     }
 
     @Test func appendAfterDeleteContinuesNumbering() {
-        let story = makeStory(["uno", "dos", "tres"])
+        let story = makeStory(["een", "twee", "drie"])
         story.deletePage(story.sortedPages[2])
-        story.appendPage(text: "cuatro", imageData: nil)
-        #expect(texts(story) == ["uno", "dos", "cuatro"])
+        story.appendPage(text: "vier", imageData: nil)
+        #expect(texts(story) == ["een", "twee", "vier"])
         #expect(indexes(story) == [0, 1, 2])
     }
 
     @Test func updateTextTrimsWhitespace() {
-        let story = makeStory(["Hola mundo"])
+        let story = makeStory(["Hallo wereld"])
         let page = story.sortedPages[0]
-        story.updateText(of: page, to: "  Hola, mundo.\n\nSegundo párrafo.\n ")
-        #expect(page.text == "Hola, mundo.\n\nSegundo párrafo.")
-        #expect(page.paragraphs == ["Hola, mundo.", "Segundo párrafo."])
+        story.updateText(of: page, to: "  Hallo, wereld.\n\nTweede alinea.\n ")
+        #expect(page.text == "Hallo, wereld.\n\nTweede alinea.")
+        #expect(page.paragraphs == ["Hallo, wereld.", "Tweede alinea."])
     }
 
     @Test func updateTextIgnoresPagesOfOtherStories() {
-        let story = makeStory(["uno"])
-        let other = makeStory(["otro"])
-        story.updateText(of: other.sortedPages[0], to: "cambiado")
-        #expect(other.sortedPages[0].text == "otro")
+        let story = makeStory(["een"])
+        let other = makeStory(["ander"])
+        story.updateText(of: other.sortedPages[0], to: "gewijzigd")
+        #expect(other.sortedPages[0].text == "ander")
     }
 
     @Test func readerFollowsEditedText() {
-        let story = makeStory(["Texto con un error de OCR."])
+        let story = makeStory(["Tekst met een OCR-fout."])
         let model = ReaderModel(story: story, translator: FakeTranslator())
         model.rebuildPage()
-        story.updateText(of: story.sortedPages[0], to: "Texto corregido.")
+        story.updateText(of: story.sortedPages[0], to: "Verbeterde tekst.")
         model.rebuildPage()
         let words = model.page.map { page in page.wordIndices.map { page.tokens[$0].text } }
-        #expect(words == ["Texto", "corregido"])
+        #expect(words == ["Verbeterde", "tekst"])
     }
 }

@@ -27,6 +27,12 @@ struct LanguageApeApp: App {
         }
         .modelContainer(container)
         .commands { LanguageApeCommands(appState: appState) }
+        #if os(macOS)
+        Window("Acknowledgements", id: CreditsView.windowID) {
+            CreditsView(showsDoneButton: false)
+        }
+        .windowResizability(.contentSize)
+        #endif
     }
 
     private static var isHostingUnitTests: Bool {

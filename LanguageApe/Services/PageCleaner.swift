@@ -74,7 +74,7 @@ nonisolated enum PageCleaner {
 
     // MARK: - Classification
 
-    /// "12", "- 12 -", "(12)", "Página 12", "p. 12", "blz. 12", "１２", "12 / 240".
+    /// "12", "- 12 -", "(12)", "blz. 12", "bladzijde 12", "pagina 12", "p. 12", "12 / 240".
     static func isPageNumber(_ paragraph: String) -> Bool {
         let text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 16 else { return false }
@@ -82,12 +82,10 @@ nonisolated enum PageCleaner {
     }
 
     /// A one- or two-character paragraph: OCR noise or a misread page number ("з" for "3").
-    /// Only ever removed from the edge of a page. Kanji and kana are exempt, because a one- or
-    /// two-character Japanese heading ("雪") is real text.
+    /// Only ever removed from the edge of a page.
     static func isScrap(_ paragraph: String) -> Bool {
         let text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 2 else { return false }
-        return !text.unicodeScalars.contains { $0.properties.isIdeographic || (0x3040...0x30FF).contains($0.value) }
+        return !text.isEmpty && text.count <= 2
     }
 
     /// True when `paragraph` is the title, ignoring case, accents, punctuation and page numbers.
@@ -103,10 +101,10 @@ nonisolated enum PageCleaner {
 
     // MARK: - Helpers
 
-    private static let sentenceEnders: Set<Character> = [".", "!", "?", "。", "！", "？", "…", ",", "、", ";", ":"]
+    private static let sentenceEnders: Set<Character> = [".", "!", "?", "…", ",", ";", ":"]
 
     nonisolated(unsafe) private static let pageNumberPattern =
-        /(?i)[\s\-–—·•(\[]*(?:page|pág\.?|página|pagina|blz\.?|bladzijde|p\.|s\.)?\s*[0-9０-９]{1,4}(?:\s*[\/|]\s*[0-9０-９]{1,4})?[\s\-–—·•)\]]*(?:頁|ページ)?/
+        /(?i)[\s\-–—·•(\[]*(?:blz\.?|bladzijde|pagina|pag\.|page|p\.)?\s*[0-9]{1,4}(?:\s*[\/|]\s*[0-9]{1,4})?[\s\-–—·•)\]]*/
 
     private static func isShort(_ paragraph: String) -> Bool {
         paragraph.count <= 80 && paragraph.split(whereSeparator: \.isWhitespace).count <= 12

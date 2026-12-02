@@ -1,20 +1,17 @@
 import SwiftData
 import SwiftUI
 
-/// Stories for `appState.language`. Rows are `NavigationLink(value: story)`.
+/// The Dutch stories. Rows are `NavigationLink(value: story)`.
 /// Toolbar holds `CaptureMenu()`. Applies `.storyImportDropTarget()` (macOS drag/paste import).
 struct LibraryView: View {
-    @Environment(AppState.self) private var appState
-
     var body: some View {
-        StoryList(language: appState.language)
-            .id(appState.language)
+        StoryList()
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { CaptureMenu() }
                 #if DEBUG
                 ToolbarItem(placement: .secondaryAction) {
-                    SampleStoryButton(language: appState.language)
+                    SampleStoryButton()
                 }
                 #endif
             }
@@ -22,22 +19,15 @@ struct LibraryView: View {
     }
 }
 
-/// The list itself, initialized with the language so `@Query` can filter on it.
 private struct StoryList: View {
-    let language: StudyLanguage
-    @Query private var stories: [Story]
+    /// Only Dutch stories: libraries from when the app had several languages may hold others.
+    @Query(filter: #Predicate<Story> { $0.languageCode == "nl" },
+           sort: [SortDescriptor(\Story.createdAt, order: .reverse)])
+    private var stories: [Story]
     @Environment(\.modelContext) private var modelContext
 
     @State private var renaming: Story?
     @State private var newTitle = ""
-
-    init(language: StudyLanguage) {
-        self.language = language
-        let code = language.code
-        _stories = Query(
-            filter: #Predicate<Story> { $0.languageCode == code },
-            sort: [SortDescriptor(\Story.createdAt, order: .reverse)])
-    }
 
     /// Most recently opened first, then newest.
     private var sortedStories: [Story] {
@@ -51,7 +41,7 @@ private struct StoryList: View {
         Group {
             if stories.isEmpty {
                 ContentUnavailableView {
-                    Label("No \(language.displayName) Stories", systemImage: "doc.text.viewfinder")
+                    Label("No Stories Yet", systemImage: "doc.text.viewfinder")
                 } description: {
                     Text(emptyDescription)
                 }
@@ -103,9 +93,9 @@ private struct StoryList: View {
 
     private var emptyDescription: String {
         #if os(iOS)
-        "Tap + to scan a page or choose a photo of \(language.displayName) text."
+        "Tap + to scan a page or choose a photo of Dutch text."
         #else
-        "Click + to import a photo of \(language.displayName) text, or drop an image here."
+        "Click + to import a photo of Dutch text, or drop an image here."
         #endif
     }
 
@@ -126,13 +116,14 @@ private struct StoryList: View {
 #if DEBUG
 /// Inserts a short sample story so the reader can be tried without OCR.
 private struct SampleStoryButton: View {
-    let language: StudyLanguage
     @Environment(\.modelContext) private var modelContext
+    @State private var next = 0
 
     var body: some View {
         Button("Add Sample Story", systemImage: "text.badge.plus") {
-            let sample = SampleStories.sample(for: language)
-            let story = Story(title: sample.title, language: language)
+            let sample = SampleStories.all[next % SampleStories.all.count]
+            next += 1
+            let story = Story(title: sample.title)
             modelContext.insert(story)
             story.appendPage(text: sample.text, imageData: nil)
         }

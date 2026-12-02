@@ -10,26 +10,17 @@ struct OnboardingTests {
         defaults = UserDefaults(suiteName: "OnboardingTests-\(UUID().uuidString)")!
     }
 
-    private func makeState(packs: PackStatus = .installed, language: StudyLanguage? = .spanish) async -> AppState {
-        if let language { defaults.set(language.rawValue, forKey: AppState.languageKey) }
-        let state = AppState(defaults: defaults, nativeLanguage: Locale.Language(identifier: "en"),
-                             statusProvider: { _, _ in packs },
-                             translatorFactory: { _, _ in FakeTranslator() })
-        await state.refreshStatuses()
+    private func makeState(packs: PackStatus = .installed) async -> AppState {
+        let state = AppState(defaults: defaults, translationTarget: Locale.Language(identifier: "en"),
+                             statusProvider: { _ in packs },
+                             translatorFactory: { _ in FakeTranslator() })
+        await state.refreshStatus()
         return state
     }
 
-    @Test func showsOnFirstRunOnceLanguageIsReady() async {
+    @Test func showsOnFirstRunOnceDutchIsReady() async {
         let state = await makeState()
         #expect(!state.hasSeenOnboarding)
-        #expect(state.shouldShowOnboarding)
-    }
-
-    @Test func waitsForLanguageChoice() async {
-        let state = await makeState(language: nil)
-        #expect(state.needsLanguageChoice)
-        #expect(!state.shouldShowOnboarding)
-        state.needsLanguageChoice = false
         #expect(state.shouldShowOnboarding)
     }
 

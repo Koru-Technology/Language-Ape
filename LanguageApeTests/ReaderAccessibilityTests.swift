@@ -12,9 +12,8 @@ struct ReaderAccessibilityTests {
         container = try ModelContainer.languageApe(inMemory: true)
     }
 
-    private func makeModel(_ text: String, language: StudyLanguage = .spanish,
-                           translator: FakeTranslator = FakeTranslator()) -> ReaderModel {
-        let story = Story(title: "Cuento", language: language)
+    private func makeModel(_ text: String, translator: FakeTranslator = FakeTranslator()) -> ReaderModel {
+        let story = Story(title: "Verhaal")
         container.mainContext.insert(story)
         story.appendPage(text: text, imageData: nil)
         let model = ReaderModel(story: story, translator: translator)
@@ -32,78 +31,78 @@ struct ReaderAccessibilityTests {
     // MARK: - Keyboard stepping
 
     @Test func nextWordWithNothingSelectedSelectsTheFirstWord() async {
-        let model = makeModel("Hola mundo bonito.")
+        let model = makeModel("Hallo mooie wereld.")
         model.moveSelection(by: 1)
-        #expect(selected(model) == "Hola")
+        #expect(selected(model) == "Hallo")
         await model.translationTask?.value
-        #expect(model.card?.phase == .translated("EN(Hola)"))
+        #expect(model.card?.phase == .translated("EN(Hallo)"))
     }
 
     @Test func previousWordWithNothingSelectedSelectsTheLastWord() {
-        let model = makeModel("Hola mundo bonito.")
+        let model = makeModel("Hallo mooie wereld.")
         model.moveSelection(by: -1)
-        #expect(selected(model) == "bonito")
+        #expect(selected(model) == "wereld")
     }
 
     @Test func stepsForwardAndBackSkippingPunctuationAndParagraphBreaks() {
-        let model = makeModel("Hola, mundo.\n\nAdiós amigo.")
+        let model = makeModel("Hallo, wereld.\n\nDag vriend.")
         model.moveSelection(by: 1)
         model.moveSelection(by: 1)
-        #expect(selected(model) == "mundo")
+        #expect(selected(model) == "wereld")
         model.moveSelection(by: 1)
-        #expect(selected(model) == "Adiós")
+        #expect(selected(model) == "Dag")
         model.moveSelection(by: -1)
-        #expect(selected(model) == "mundo")
+        #expect(selected(model) == "wereld")
     }
 
     @Test func stepsStopAtThePageEdges() {
-        let model = makeModel("Hola mundo.")
+        let model = makeModel("Hallo wereld.")
         model.moveSelection(by: -1)                 // last word
         model.moveSelection(by: 1)
-        #expect(selected(model) == "mundo")
+        #expect(selected(model) == "wereld")
         model.moveSelection(by: -1)
         model.moveSelection(by: -1)
-        #expect(selected(model) == "Hola")
+        #expect(selected(model) == "Hallo")
     }
 
     @Test func steppingFromAPhraseUsesItsEnds() throws {
-        let model = makeModel("uno dos tres cuatro cinco")
-        model.selectTokens(try word("dos", in: model)...(try word("cuatro", in: model)))
-        #expect(selected(model) == "dos tres cuatro")
+        let model = makeModel("een twee drie vier vijf")
+        model.selectTokens(try word("twee", in: model)...(try word("vier", in: model)))
+        #expect(selected(model) == "twee drie vier")
         model.moveSelection(by: 1)
-        #expect(selected(model) == "cinco")
-        model.selectTokens(try word("dos", in: model)...(try word("cuatro", in: model)))
+        #expect(selected(model) == "vijf")
+        model.selectTokens(try word("twee", in: model)...(try word("vier", in: model)))
         model.moveSelection(by: -1)
-        #expect(selected(model) == "uno")
+        #expect(selected(model) == "een")
     }
 
     @Test func steppingWithinAParagraphStaysInIt() throws {
-        let model = makeModel("Hola mundo.\n\nAdiós amigo.")
+        let model = makeModel("Hallo wereld.\n\nDag vriend.")
         let page = try #require(model.page)
         let second = page.paragraphs[1]
         model.moveSelection(by: 1, within: second)
-        #expect(selected(model) == "Adiós")
+        #expect(selected(model) == "Dag")
         model.moveSelection(by: 1, within: second)
         model.moveSelection(by: 1, within: second)
-        #expect(selected(model) == "amigo")
+        #expect(selected(model) == "vriend")
 
         // A selection outside the scope restarts at the scope's first word.
-        model.selectTokens(try word("Hola", in: model)...(try word("Hola", in: model)))
+        model.selectTokens(try word("Hallo", in: model)...(try word("Hallo", in: model)))
         model.moveSelection(by: 1, within: second)
-        #expect(selected(model) == "Adiós")
+        #expect(selected(model) == "Dag")
     }
 
     @Test func selectTokensTrimsToWordsAndTranslates() async throws {
-        let model = makeModel("Hola, mundo.")
+        let model = makeModel("Hallo, wereld.")
         let page = try #require(model.page)
         model.selectTokens(0...(page.tokens.count - 1))      // includes the trailing "."
-        #expect(selected(model) == "Hola, mundo")
+        #expect(selected(model) == "Hallo, wereld")
         await model.translationTask?.value
-        #expect(model.card?.translation == "EN(Hola, mundo)")
+        #expect(model.card?.translation == "EN(Hallo, wereld)")
     }
 
     @Test func selectTokensWithoutWordsIsIgnored() throws {
-        let model = makeModel("Hola, mundo.")
+        let model = makeModel("Hallo, wereld.")
         let page = try #require(model.page)
         let comma = try #require(page.tokens.firstIndex { $0.text == "," })
         model.selectTokens(comma...comma)
@@ -111,57 +110,49 @@ struct ReaderAccessibilityTests {
         #expect(model.card == nil)
     }
 
-    @Test func japaneseSteppingUsesTokenizedWords() {
-        let model = makeModel("私は学生です。", language: .japanese)
-        model.moveSelection(by: 1)
-        #expect(selected(model) == "私")
-        model.moveSelection(by: 1)
-        #expect(selected(model) == "は")
-    }
-
     // MARK: - VoiceOver paragraphs
 
     @Test func paragraphLabelIsItsText() throws {
-        let model = makeModel("Hola, mundo.\n\nAdiós amigo.")
+        let model = makeModel("Hallo, wereld.\n\nDag vriend.")
         let page = try #require(model.page)
-        #expect(ReaderAccessibility.label(of: page, tokenIndices: page.paragraphs[0]) == "Hola, mundo")
-        #expect(ReaderAccessibility.label(of: page, tokenIndices: page.paragraphs[1]) == "Adiós amigo")
+        #expect(ReaderAccessibility.label(of: page, tokenIndices: page.paragraphs[0]) == "Hallo, wereld")
+        #expect(ReaderAccessibility.label(of: page, tokenIndices: page.paragraphs[1]) == "Dag vriend")
     }
 
     @Test func sentencesSplitAParagraph() throws {
-        let model = makeModel("El perro corre. La gata duerme. ¿Y tú?")
+        let model = makeModel("De hond rent. De kat slaapt. En jij?")
         let page = try #require(model.page)
         let sentences = ReaderAccessibility.sentences(of: page, tokenIndices: page.paragraphs[0])
-        #expect(sentences.map(page.text(for:)) == ["El perro corre", "La gata duerme", "Y tú"])
+        #expect(sentences.map(page.text(for:)) == ["De hond rent", "De kat slaapt", "En jij"])
     }
 
     @Test func sentenceContainingSelection() throws {
-        let model = makeModel("El perro corre. La gata duerme.")
+        let model = makeModel("De hond rent. De kat slaapt.")
         let page = try #require(model.page)
         let sentences = ReaderAccessibility.sentences(of: page, tokenIndices: page.paragraphs[0])
-        let gata = try word("gata", in: model)
-        #expect(ReaderAccessibility.sentence(containing: gata...gata, in: sentences) == sentences[1])
+        let kat = try word("kat", in: model)
+        #expect(ReaderAccessibility.sentence(containing: kat...kat, in: sentences) == sentences[1])
         #expect(ReaderAccessibility.sentence(containing: nil, in: sentences) == sentences[0])
     }
 
-    @Test func japaneseSentences() throws {
-        let model = makeModel("私は学生です。毎日学校へ行きます。", language: .japanese)
+    @Test func abbreviationsDoNotSplitSentences() throws {
+        let model = makeModel("Hij woont in de Kerkstraat nr. 12 in Utrecht. Zij woont ernaast.")
         let page = try #require(model.page)
         let sentences = ReaderAccessibility.sentences(of: page, tokenIndices: page.paragraphs[0])
-        #expect(sentences.count == 2)
+        #expect(sentences.count == 2, "\(sentences.map(page.text(for:)))")
     }
 
     @Test func valueShowsSelectionAndTranslationOnlyInItsParagraph() throws {
-        let model = makeModel("Hola mundo.\n\nAdiós amigo.")
+        let model = makeModel("Hallo wereld.\n\nDag vriend.")
         let page = try #require(model.page)
-        let hola = try word("Hola", in: model)
+        let hallo = try word("Hallo", in: model)
         let first = page.paragraphs[0], second = page.paragraphs[1]
-        #expect(ReaderAccessibility.value(selection: hola...hola, tokenIndices: first,
-                                          source: "Hola", translation: "Hello") == "Hola: Hello")
-        #expect(ReaderAccessibility.value(selection: hola...hola, tokenIndices: first,
-                                          source: "Hola", translation: nil) == "Hola")
-        #expect(ReaderAccessibility.value(selection: hola...hola, tokenIndices: second,
-                                          source: "Hola", translation: "Hello") == "")
+        #expect(ReaderAccessibility.value(selection: hallo...hallo, tokenIndices: first,
+                                          source: "Hallo", translation: "Hello") == "Hallo: Hello")
+        #expect(ReaderAccessibility.value(selection: hallo...hallo, tokenIndices: first,
+                                          source: "Hallo", translation: nil) == "Hallo")
+        #expect(ReaderAccessibility.value(selection: hallo...hallo, tokenIndices: second,
+                                          source: "Hallo", translation: "Hello") == "")
         #expect(ReaderAccessibility.value(selection: nil, tokenIndices: first,
                                           source: nil, translation: nil) == "")
     }

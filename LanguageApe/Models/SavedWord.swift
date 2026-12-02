@@ -3,31 +3,31 @@ import SwiftData
 
 @Model
 final class SavedWord {
-    /// `languageCode:lowercased term` so the same term can't be saved twice per language.
+    /// `nl:lowercased term`, so the same term can't be saved twice.
     @Attribute(.unique) var key: String = ""
     var term: String = ""
     var translation: String = ""
-    var languageCode: String = StudyLanguage.spanish.code
+    /// Always "nl". Kept from when the app supported several languages, so existing libraries
+    /// don't need a migration; Saved Words only shows Dutch words.
+    var languageCode: String = Dutch.code
     var context: String = ""
     var storyID: UUID?
     var createdAt: Date = Date.now
-    /// Dictionary form of each word of `term`, space-separated ("comió" → "comer"), worked out in
+    /// Dictionary form of each word of `term`, space-separated ("liep" → "lopen"), worked out in
     /// `context` when saved. Empty for words saved before lemmas existed; see `savedTerm`.
     var lemma: String = ""
     /// The learner's own note about the word.
     var note: String = ""
 
-    init(term: String, translation: String, language: StudyLanguage, context: String, storyID: UUID?) {
-        self.key = SavedWord.makeKey(term: term, language: language)
+    init(term: String, translation: String, context: String, storyID: UUID?) {
+        self.key = SavedWord.makeKey(term: term)
         self.term = term
         self.translation = translation
-        self.languageCode = language.code
+        self.languageCode = Dutch.code
         self.context = context
         self.storyID = storyID
-        self.lemma = Lemmatizer.lemma(of: term, context: context, language: language)
+        self.lemma = Lemmatizer.lemma(of: term, context: context)
     }
-
-    var language: StudyLanguage { StudyLanguage(rawValue: languageCode) ?? .spanish }
 
     /// What the reader matches against page text. An empty `lemma` is worked out lazily from
     /// `term` and `context` by `Lemmatizer`.
@@ -39,8 +39,8 @@ final class SavedWord {
         return form.isEmpty || form == term.lowercased() ? nil : form
     }
 
-    static func makeKey(term: String, language: StudyLanguage) -> String {
-        "\(language.code):\(normalize(term))"
+    static func makeKey(term: String) -> String {
+        "\(Dutch.code):\(normalize(term))"
     }
 
     static func normalize(_ term: String) -> String {
@@ -50,19 +50,18 @@ final class SavedWord {
 
     /// Insert a new word, or update the existing one with the same key.
     @discardableResult
-    static func upsert(term: String, translation: String, language: StudyLanguage,
-                       context: String, storyID: UUID?, in modelContext: ModelContext) -> SavedWord {
-        let key = makeKey(term: term, language: language)
+    static func upsert(term: String, translation: String, context: String, storyID: UUID?,
+                       in modelContext: ModelContext) -> SavedWord {
+        let key = makeKey(term: term)
         let descriptor = FetchDescriptor<SavedWord>(predicate: #Predicate { $0.key == key })
         if let existing = try? modelContext.fetch(descriptor).first {
             existing.translation = translation
             existing.context = context
             existing.storyID = storyID ?? existing.storyID
-            existing.lemma = Lemmatizer.lemma(of: term, context: context, language: language)
+            existing.lemma = Lemmatizer.lemma(of: term, context: context)
             return existing
         }
-        let word = SavedWord(term: term, translation: translation, language: language,
-                             context: context, storyID: storyID)
+        let word = SavedWord(term: term, translation: translation, context: context, storyID: storyID)
         modelContext.insert(word)
         return word
     }

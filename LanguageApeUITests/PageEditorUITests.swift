@@ -25,7 +25,7 @@ final class PageEditorUITests: UITestCase {
     func testEditPageTextUpdatesTheReader() {
         launchApp()
         openStory(Stories.twoPages)
-        XCTAssertTrue(word("primera").waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(word("eerste").waitForExistence(timeout: Self.timeout))
         openPageEditor()
 
         let row = pageRow(1)
@@ -35,13 +35,13 @@ final class PageEditorUITests: UITestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: Self.timeout))
         editor.tap()
         selectAllAndDelete(in: editor)
-        editor.typeText("Texto corregido aquí.")
+        editor.typeText("Gecorrigeerde tekst hier.")
         app.buttons["Save"].tap()
 
         XCTAssertTrue(app.navigationBars["Edit Pages"].waitForExistence(timeout: Self.timeout))
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(word("corregido").waitForExistence(timeout: Self.timeout), "Reader shows the old text")
-        XCTAssertFalse(word("primera").exists)
+        XCTAssertTrue(word("Gecorrigeerde").waitForExistence(timeout: Self.timeout), "Reader shows the old text")
+        XCTAssertFalse(word("eerste").exists)
     }
 
     func testCancelKeepsOriginalText() {
@@ -52,11 +52,11 @@ final class PageEditorUITests: UITestCase {
         let editor = app.textViews["pageTextEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: Self.timeout))
         editor.tap()
-        editor.typeText(" Más")
+        editor.typeText(" Meer")
         app.buttons["Cancel"].tap()
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(word("primera").waitForExistence(timeout: Self.timeout))
-        XCTAssertFalse(word("Más").exists)
+        XCTAssertTrue(word("eerste").waitForExistence(timeout: Self.timeout))
+        XCTAssertFalse(word("Meer").exists)
     }
 
     #if os(iOS)
@@ -80,7 +80,7 @@ final class PageEditorUITests: UITestCase {
         if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
 
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(word("segunda").waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(word("tweede").waitForExistence(timeout: Self.timeout))
         XCTAssertFalse(app.staticTexts["Page 1 of 2"].exists, "Single-page stories hide page navigation")
     }
 
@@ -108,7 +108,7 @@ final class PageEditorUITests: UITestCase {
         XCTAssertTrue(close.waitForExistence(timeout: Self.timeout), "Page editor should still be open")
         close.tap()
 
-        XCTAssertTrue(word("segunda").waitForExistence(timeout: Self.timeout), "Page 2 should now come first")
+        XCTAssertTrue(word("tweede").waitForExistence(timeout: Self.timeout), "Page 2 should now come first")
         XCTAssertTrue(app.staticTexts["Page 1 of 2"].exists)
     }
     #endif

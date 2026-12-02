@@ -12,23 +12,20 @@ final class PopoverActionsUITests: UITestCase {
     private func launch(dictionary: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"]
-        app.launchEnvironment = [
-            "UITEST_LANGUAGE": "es",
-            "UITEST_DICTIONARY": dictionary,
-        ]
+        app.launchEnvironment = ["UITEST_DICTIONARY": dictionary]
         app.launch()
         self.app = app
     }
 
-    private func openMercado() {
-        openStory(Stories.spanish)
-        tapWord("mercado")
-        assertTranslation("EN(mercado)")
+    private func openMarkt() {
+        openStory(Stories.market)
+        tapWord("markt")
+        assertTranslation("EN(markt)")
     }
 
     func testActionButtonsAppearUnderTheTranslation() {
         launch(dictionary: "always")
-        openMercado()
+        openMarkt()
         XCTAssertTrue(speakButton.waitForExistence(timeout: Self.timeout), "Speak button missing")
         XCTAssertTrue(sentenceButton.exists, "Translate Sentence button missing")
         XCTAssertTrue(lookUpButton.exists, "Look Up button missing")
@@ -38,21 +35,21 @@ final class PopoverActionsUITests: UITestCase {
         // Speaking must not disturb the popover (audio itself isn't asserted).
         speakButton.tap()
         XCTAssertTrue(popover.exists)
-        XCTAssertEqual(translationText.label, "EN(mercado)")
+        XCTAssertEqual(translationText.label, "EN(markt)")
     }
 
     func testTranslateSentenceShowsAndHidesIt() {
         launch(dictionary: "never")
-        openMercado()
+        openMarkt()
         XCTAssertTrue(sentenceButton.waitForExistence(timeout: Self.timeout))
         sentenceButton.tap()
 
         XCTAssertTrue(sentenceText.waitForExistence(timeout: Self.timeout), "No sentence translation")
         let label = sentenceText.label
-        XCTAssertTrue(label.hasPrefix("EN(Cada sábado"), "Sentence translation: \(label)")
-        XCTAssertTrue(label.contains("mercado con su abuela"), "Sentence translation: \(label)")
-        XCTAssertFalse(label.contains("Compran"), "Only the selected word's sentence: \(label)")
-        XCTAssertEqual(translationText.label, "EN(mercado)", "The word translation stays")
+        XCTAssertTrue(label.hasPrefix("EN(Elke zaterdagochtend"), "Sentence translation: \(label)")
+        XCTAssertTrue(label.contains("met haar oma naar de markt"), "Sentence translation: \(label)")
+        XCTAssertFalse(label.contains("kopen"), "Only the selected word's sentence: \(label)")
+        XCTAssertEqual(translationText.label, "EN(markt)", "The word translation stays")
 
         let hide = app.buttons["translateSentenceButton"].firstMatch
         XCTAssertEqual(hide.label, "Hide Sentence Translation")
@@ -62,17 +59,18 @@ final class PopoverActionsUITests: UITestCase {
 
     func testNewSelectionStartsWithoutSentenceTranslation() {
         launch(dictionary: "never")
-        openMercado()
+        openMarkt()
         sentenceButton.tap()
         XCTAssertTrue(sentenceText.waitForExistence(timeout: Self.timeout))
-        tapWord("abuela")
-        assertTranslation("EN(abuela)")
+        // A word in the second paragraph, clear of the expanded popover.
+        tapWord("koffie")
+        assertTranslation("EN(koffie)")
         XCTAssertTrue(waitForDisappearance(sentenceText))
     }
 
     func testLookUpHiddenWithoutADefinition() {
         launch(dictionary: "never")
-        openMercado()
+        openMarkt()
         XCTAssertTrue(speakButton.waitForExistence(timeout: Self.timeout))
         XCTAssertFalse(lookUpButton.exists)
     }
@@ -80,19 +78,19 @@ final class PopoverActionsUITests: UITestCase {
     #if os(iOS)
     func testLookUpOpensTheSystemDictionary() {
         launch(dictionary: "always")
-        openMercado()
+        openMarkt()
         XCTAssertTrue(lookUpButton.waitForExistence(timeout: Self.timeout))
         lookUpButton.tap()
         #if targetEnvironment(simulator)
         // The Simulator can't show the system dictionary UI (UIReferenceLibraryViewController presents
         // nothing there, even for English words), so only check the reader is unaffected.
         XCTAssertTrue(popover.waitForExistence(timeout: Self.timeout))
-        XCTAssertEqual(translationText.label, "EN(mercado)")
+        XCTAssertEqual(translationText.label, "EN(markt)")
         #else
         // On a device the dictionary page appears. It's a remote view controller hosted by the system,
         // so its own buttons aren't in the app's accessibility tree (and are in the system language).
         // Check that it covers the reader, then swipe it away.
-        let word = self.word("mercado")
+        let word = self.word("markt")
         let covered = expectation(for: NSPredicate(format: "hittable == false"), evaluatedWith: word)
         XCTAssertEqual(XCTWaiter.wait(for: [covered], timeout: Self.timeout), .completed, "Dictionary didn't appear")
         // The sheet's close (X) button sits at the top right of the dictionary page.

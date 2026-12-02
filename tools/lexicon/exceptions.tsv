@@ -1,0 +1,20 @@
+# Human-reviewed overrides, applied after all automatic merging. One row per change:
+# lemma <TAB> pos <TAB> field <TAB> value <TAB> note
+# Fields: articles ("de", "het", "de,het"), separable_particle ("op", or empty for not separable),
+#         auxiliary ("hebben", "zijn", "hebben,zijn"), drop (value ignored; removes the entry),
+#         add_form ("form|feats", adds an inflected form, e.g. "anderen|plural"),
+#         add_idiom (lemma column = the idiom, pos column = its part of speech, value = an English
+#         gloss written by us; for common idioms Wiktionary lacks. Wiktionary's version wins if added).
+# Candidates come from tools/lexicon/review/disagreements.tsv; add a row only after checking a
+# reference such as woordenlijst.org (look up; never copy data in bulk).
+sadisme	noun	articles	het	-isme nouns are het; Wiktionary lists f
+pathos	noun	articles	het	het pathos
+ethos	noun	articles	het	het ethos
+voldoen	verb	separable_particle		inseparable: "het voldoet", "voldaan"
+ander	pron	add_form	anderen|plural	"de anderen" (the others)
+ander	adj	add_form	anderen|plural	"de anderen" (the others)
+munt slaan uit	verb	add_idiom	to cash in on, to capitalize on	curated: not on Wiktionary
+aan de orde stellen	verb	add_idiom	to raise, to bring up for discussion	curated: not on Wiktionary
+op zak hebben	verb	add_idiom	to have on one, to carry (in one's pocket); to have secured	curated: not on Wiktionary
+in het leven roepen	verb	add_idiom	to bring into being, to set up, to establish	curated: not on Wiktionary
+op naam komen	verb	add_idiom	to be credited to (a goal, a record)	curated: not on Wiktionary

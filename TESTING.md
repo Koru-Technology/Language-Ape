@@ -26,13 +26,34 @@ The script regenerates the Xcode project when `project.yml` or a source folder c
 logs and `.xcresult` bundles in `build/test-results/`. Open an `.xcresult` in Xcode to see failures,
 screenshots and coverage. In Xcode itself, ⌘U runs all three targets.
 
-**Device runs** need the iPhone unlocked and the Personal Team developer profile trusted
-(Settings › General › VPN & Device Management). Keep the phone unlocked while UI tests run.
+**Device runs** need the iPhone unlocked (keep it unlocked while UI tests run) and, the first time,
+Settings › Developer › Enable UI Automation turned on.
 
 **Real translation tests** skip themselves, rather than fail, in the Simulator (the Translation
 framework doesn't work there) and for any language whose pack isn't installed into English. To run
-them on a Mac, install Spanish, Dutch and Japanese in System Settings › General › Language & Region ›
+them on a Mac, install Dutch in System Settings › General › Language & Region ›
 Translation Languages. The skips are listed in the output ("was cancelled").
+
+## Lexicon accuracy
+
+The integration tests measure the Dutch lexicon against UD Dutch-Alpino's gold annotations
+(`LanguageApeIntegrationTests/Fixtures/UD_Dutch-Alpino`, CC BY-SA 4.0) and fail if a lexicon or
+algorithm change makes things worse:
+
+| Test | Measures | Last measured | Floor |
+|---|---|---|---|
+| `LemmaAccuracyTests` | Base form of content words, ranked without a tagger | 0.920 | 0.91 |
+| `LexiconRulesEvaluationTests` | Split separable verbs ("bel … op") | precision 1.00, recall 0.33 | 0.95 / 0.32 |
+| | Joined separable verbs ("opgebeld") | precision 1.00, recall 0.63 | 0.97 / 0.60 |
+| | Separable verbs applied automatically (`.high`) | precision 1.00 (test), 0.98 (train+dev) | 0.97 |
+| | Compound splits | precision 0.90, recall 0.64 | 0.85 |
+
+"Last measured" is on the held-out UD test split, which is never tuned on. When the git-ignored UD train
+and dev files are in `build/lexicon-inputs/`, the same tests also report train+dev numbers (about ten
+times more sentences) and list every false positive by pattern; tune rules against those.
+
+Rebuild the lexicon (`python3 tools/lexicon/build_lexicon.py`), then run `scripts/test integration`.
+The numbers are printed in the test output.
 
 ## CI
 
@@ -57,10 +78,9 @@ Simulator, for every push to `main` and every pull request. CI has no signing te
 
   | Variable | Values | Default |
   |---|---|---|
-  | `UITEST_LANGUAGE` | `es`, `nl`, `ja`, `none` (first-launch picker) | `es` |
-  | `UITEST_PACKS` | `installed`, `downloadable`, `unsupported` | `installed` |
+  | `UITEST_PACKS` | `installed`, `downloadable`, `unsupported` (the Dutch pack) | `installed` |
   | `UITEST_TRANSLATION` | `ok`, `notInstalled`, `error` | `ok` |
-  | `UITEST_SEED` | `samples` (a sample story per language plus a two-page Spanish story whose first page has a placeholder photo), `empty` | `samples` |
+  | `UITEST_SEED` | `samples` (the Dutch sample stories plus a two-page story whose first page has a placeholder photo), `empty` | `samples` |
   | `UITEST_ONBOARDING` | `skip` (tips already seen), `show` (first-run tips appear) | `skip` |
 
   Data is in memory, settings go to a throwaway defaults suite, and animations are off on iOS.

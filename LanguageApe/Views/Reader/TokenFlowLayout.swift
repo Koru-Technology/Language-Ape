@@ -6,7 +6,7 @@ nonisolated struct IsWhitespaceToken: LayoutValueKey {
 }
 
 /// Lays tokens out left to right and wraps lines between tokens. Spacing comes only from
-/// whitespace tokens, so text without spaces (Japanese) packs tightly.
+/// whitespace tokens.
 struct TokenFlowLayout: Layout {
     var lineSpacing: CGFloat = 4
 

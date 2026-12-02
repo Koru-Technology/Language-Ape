@@ -1,38 +1,32 @@
 import AVFoundation
 import Foundation
 
-/// Speaks study-language text aloud. The reader depends on this protocol so tests can check what
-/// would be spoken without playing audio.
+/// Speaks Dutch text aloud. The reader depends on this protocol so tests can check what would be
+/// spoken without playing audio.
 protocol Speaker: AnyObject {
-    func speak(_ text: String, language: StudyLanguage)
+    func speak(_ text: String)
     func stop()
 }
 
-/// Picks the voice to use for a study language. Pure logic over voice descriptions, so it can be
-/// unit-tested with made-up voice lists.
+/// Picks the Dutch voice to use. Pure logic over voice descriptions, so it can be unit-tested with
+/// made-up voice lists.
 nonisolated enum VoiceSelection {
     struct Candidate: Equatable, Sendable {
         var identifier: String
-        /// BCP 47 language, e.g. "es-ES".
+        /// BCP 47 language, e.g. "nl-NL".
         var language: String
         /// `AVSpeechSynthesisVoiceQuality` raw value: 1 default, 2 enhanced, 3 premium.
         var quality: Int
     }
 
-    /// The region each study language's voices prefer when qualities tie.
-    static func preferredLanguageTag(for language: StudyLanguage) -> String {
-        switch language {
-        case .spanish: "es-ES"
-        case .dutch: "nl-NL"
-        case .japanese: "ja-JP"
-        }
-    }
+    /// Netherlands Dutch is preferred over Belgian Dutch when qualities tie.
+    static let preferredLanguageTag = "nl-NL"
 
-    /// The best installed voice for `language`: highest quality first (premium, enhanced, default),
-    /// then the language's main region, then a stable order. Nil when no voice speaks the language.
-    static func best(for language: StudyLanguage, among voices: [Candidate]) -> Candidate? {
-        let preferred = preferredLanguageTag(for: language).lowercased()
-        let matching = voices.filter { languageCode(of: $0.language) == language.code }
+    /// The best installed Dutch voice: highest quality first (premium, enhanced, default), then
+    /// Netherlands Dutch, then a stable order. Nil when no Dutch voice is installed.
+    static func best(among voices: [Candidate]) -> Candidate? {
+        let preferred = preferredLanguageTag.lowercased()
+        let matching = voices.filter { languageCode(of: $0.language) == Dutch.code }
         return matching.min { a, b in
             if a.quality != b.quality { return a.quality > b.quality }
             let aPreferred = a.language.lowercased() == preferred
@@ -47,13 +41,13 @@ nonisolated enum VoiceSelection {
     }
 }
 
-/// `Speaker` backed by `AVSpeechSynthesizer`, using the best installed voice for each language.
+/// `Speaker` backed by `AVSpeechSynthesizer`, using the best installed Dutch voice.
 final class SpeechService: Speaker {
     static let shared = SpeechService()
 
     private let synthesizer = AVSpeechSynthesizer()
 
-    func speak(_ text: String, language: StudyLanguage) {
+    func speak(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         stop()
@@ -62,33 +56,31 @@ final class SpeechService: Speaker {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
-        synthesizer.speak(Self.utterance(for: text, language: language))
+        synthesizer.speak(Self.utterance(for: text))
     }
 
     func stop() {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 
-    /// The utterance for `text`, with the best installed voice for `language`
-    /// (or the system's default voice for it).
-    static func utterance(for text: String, language: StudyLanguage,
+    /// The utterance for `text`, with the best installed Dutch voice (or the system's default one).
+    static func utterance(for text: String,
                           voices: [AVSpeechSynthesisVoice] = AVSpeechSynthesisVoice.speechVoices()) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice(for: language, among: voices)
+        utterance.voice = voice(among: voices)
         // Slightly slower than normal speech helps learners.
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
         return utterance
     }
 
-    static func voice(for language: StudyLanguage,
-                      among voices: [AVSpeechSynthesisVoice] = AVSpeechSynthesisVoice.speechVoices()) -> AVSpeechSynthesisVoice? {
+    static func voice(among voices: [AVSpeechSynthesisVoice] = AVSpeechSynthesisVoice.speechVoices()) -> AVSpeechSynthesisVoice? {
         let candidates = voices.map {
             VoiceSelection.Candidate(identifier: $0.identifier, language: $0.language, quality: $0.quality.rawValue)
         }
-        if let best = VoiceSelection.best(for: language, among: candidates),
+        if let best = VoiceSelection.best(among: candidates),
            let voice = voices.first(where: { $0.identifier == best.identifier }) {
             return voice
         }
-        return AVSpeechSynthesisVoice(language: VoiceSelection.preferredLanguageTag(for: language))
+        return AVSpeechSynthesisVoice(language: VoiceSelection.preferredLanguageTag)
     }
 }

@@ -8,49 +8,51 @@ import UniformTypeIdentifiers
 
 /// Renders known text into an image, runs on-device OCR, and checks the result is close to the input.
 struct TextRecognizerTests {
-    static let spanish = """
-        El pequeño pueblo estaba tranquilo aquella mañana. María caminaba hacia el mercado \
-        con su hermano, buscando pan fresco y frutas para la familia.
+    static let dutch = """
+        Het kleine dorp was stil die ochtend. Maria liep met haar broer naar de markt, \
+        op zoek naar vers brood en fruit voor het hele gezin.
         """
-    static let japanese = "私は毎朝コーヒーを飲みながら新聞を読みます。"
 
-    @Test func recognizesSpanishParagraph() async throws {
-        // At 48pt this exact image makes Vision's .accurate detector return nothing inside the app
-        // host (it works from a CLI and at .fast). Reported to the lead; 56pt exercises the pipeline.
-        let image = try #require(PageRenderer.text(Self.spanish, fontName: "Helvetica", fontSize: 56))
-        let text = try await TextRecognizer.recognize(image: image, language: .spanish)
-        let expected = OCRMatch.words(Self.spanish)
-        let found = Set(OCRMatch.words(text))
-        let hits = expected.filter(found.contains).count
-        #expect(Double(hits) / Double(expected.count) >= 0.85, "OCR returned: \(text)")
-        #expect(text.contains("pequeño") || text.contains("mañana"), "Accents lost: \(text)")
+    @Test func recognizesDutchParagraph() async throws {
+        // At 48pt Vision's .accurate detector has returned nothing for a similar image inside the
+        // app host (it works from a CLI and at .fast); 56pt exercises the pipeline.
+        let image = try #require(PageRenderer.text(Self.dutch, fontName: "Helvetica", fontSize: 56))
+        let text = try await TextRecognizer.recognize(image: image)
+        #expect(OCRMatch.recall(of: Self.dutch, in: text) >= 0.85, "OCR returned: \(text)")
     }
 
-    @Test func recognizesJapaneseSentence() async throws {
-        let image = try #require(PageRenderer.text(Self.japanese, fontName: "HiraginoSans-W3", fontSize: 64))
-        let text = try await TextRecognizer.recognize(image: image, language: .japanese)
-        let expected = Self.japanese.filter { !$0.isPunctuation }
-        let hits = expected.filter(text.contains).count
-        #expect(Double(hits) / Double(expected.count) >= 0.85, "OCR returned: \(text)")
-        #expect(!text.contains(" "), "Japanese text should not gain spaces: \(text)")
+    @Test func keepsDutchAccentsAndApostrophes() async throws {
+        let sentence = "Hij drinkt 's avonds één kopje thee in het café."
+        let image = try #require(PageRenderer.text(sentence, fontName: "Helvetica", fontSize: 56))
+        let text = try await TextRecognizer.recognize(image: image)
+        #expect(text.contains("café") || text.contains("één"), "Accents lost: \(text)")
+        #expect(OCRMatch.recall(of: sentence, in: text) >= 0.8, "OCR returned: \(text)")
+    }
+
+    @Test func joinsHyphenatedLineBreaks() async throws {
+        // A narrow page forces "boterhammen" to break with a hyphen, as in a printed book.
+        let image = try #require(PageRenderer.text("Ze aten boter-\nhammen met kaas.", fontName: "Helvetica",
+                                                   fontSize: 56, size: CGSize(width: 900, height: 500)))
+        let text = try await TextRecognizer.recognize(image: image)
+        #expect(text.contains("boterhammen"), "OCR returned: \(text)")
     }
 
     @Test func recognizesFromEncodedImageData() async throws {
-        let image = try #require(PageRenderer.text("Hola mundo, buenos días.", fontName: "Helvetica", fontSize: 56))
+        let image = try #require(PageRenderer.text("Hallo wereld, goedemorgen.", fontName: "Helvetica", fontSize: 56))
         let data = try #require(PageImageProcessing.jpegData(from: image))
-        let text = try await TextRecognizer.recognize(imageData: data, language: .spanish)
-        #expect(text.lowercased().contains("hola"), "OCR returned: \(text)")
+        let text = try await TextRecognizer.recognize(imageData: data)
+        #expect(text.lowercased().contains("hallo"), "OCR returned: \(text)")
     }
 
     @Test func blankPageThrows() async throws {
         let image = try #require(PageRenderer.text("", fontName: "Helvetica", fontSize: 48))
         await #expect(throws: (any Error).self) {
-            _ = try await TextRecognizer.recognize(image: image, language: .spanish)
+            _ = try await TextRecognizer.recognize(image: image)
         }
     }
 
     @Test func pageImagesAreDownscaledToMaxDimension() async throws {
-        let wide = try #require(PageRenderer.text("Texto", fontName: "Helvetica", fontSize: 48,
+        let wide = try #require(PageRenderer.text("Tekst", fontName: "Helvetica", fontSize: 48,
                                             size: CGSize(width: 4000, height: 1000)))
         let png = try #require(PageRenderer.pngData(wide))
         let jpeg = try #require(await PageImageProcessing.pageJPEG(from: png))

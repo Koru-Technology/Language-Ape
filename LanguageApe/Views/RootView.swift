@@ -20,13 +20,14 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
     }
 }
 
-/// App shell: sidebar (Library | Saved Words), language picker in the toolbar,
-/// and a gate that blocks the app until the chosen language's pack is installed.
+/// App shell: sidebar (Library | Saved Words), and a welcome screen that blocks the app until
+/// the Dutch translation pack is installed.
 struct RootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
     @State private var selection: SidebarItem? = .library
     @State private var path = NavigationPath()
+    @State private var showCredits = false
 
     var body: some View {
         NavigationSplitView {
@@ -38,16 +39,25 @@ struct RootView: View {
             NavigationStack(path: $path) {
                 detail
                     .navigationDestination(for: Story.self) { story in
-                        ReaderView(story: story, translator: appState.makeTranslator(for: story.language))
+                        ReaderView(story: story, translator: appState.makeTranslator())
                     }
                     .toolbar {
-                        ToolbarItem(placement: .principal) { LanguagePicker() }
+                        if appState.isDutchInstalled {
+                            ToolbarItem(placement: .secondaryAction) {
+                                Button("Show Tips", systemImage: "lightbulb") { appState.showTips() }
+                            }
+                        }
+                        #if os(iOS)
+                        ToolbarItem(placement: .secondaryAction) {
+                            Button("Acknowledgements", systemImage: "info.circle") { showCredits = true }
+                        }
+                        #endif
                     }
             }
         }
-        .task { await appState.refreshStatuses() }
+        .task { await appState.refreshStatus() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await appState.refreshStatuses() } }
+            if phase == .active { Task { await appState.refreshStatus() } }
         }
         .onChange(of: selection) {
             // Switching sections resets the stack, unless the switch was to open a story.
@@ -56,7 +66,6 @@ struct RootView: View {
             storyToOpen = nil
             path = newPath
         }
-        .onChange(of: appState.language) { path = NavigationPath() }
         .onChange(of: appState.pendingStoryID) { _, id in
             guard let id else { return }
             appState.pendingStoryID = nil
@@ -67,6 +76,7 @@ struct RootView: View {
             set: { if !$0 { appState.finishOnboarding() } })) {
             OnboardingView { appState.finishOnboarding() }
         }
+        .sheet(isPresented: $showCredits) { CreditsView() }
     }
 
     @Environment(\.modelContext) private var modelContext
@@ -88,8 +98,8 @@ struct RootView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if appState.needsLanguageChoice || !appState.isCurrentLanguageInstalled {
-            LanguageGateView()
+        if !appState.isDutchInstalled {
+            WelcomeView()
         } else {
             switch selection ?? .library {
             case .library: LibraryView()

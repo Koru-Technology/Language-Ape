@@ -1,33 +1,22 @@
 import XCTest
 
-/// The library: seeded stories, switching study language, renaming and deleting.
+/// The library: seeded stories, renaming and deleting.
 final class LibraryUITests: UITestCase {
-    func testLibraryShowsSpanishStoriesOnly() {
+    func testLibraryShowsSeededStories() {
         launchApp()
-        XCTAssertTrue(app.staticTexts[Stories.spanish].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.staticTexts[Stories.market].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.staticTexts[Stories.seaside].exists)
         XCTAssertTrue(app.staticTexts[Stories.twoPages].exists)
-        XCTAssertFalse(app.staticTexts[Stories.dutch].exists)
-        XCTAssertFalse(app.staticTexts[Stories.japanese].exists)
-    }
-
-    func testSwitchingLanguageShowsThatLanguagesStories() {
-        launchApp()
-        XCTAssertTrue(app.staticTexts[Stories.spanish].waitForExistence(timeout: Self.timeout))
-        chooseLanguage("Dutch")
-        XCTAssertTrue(app.staticTexts[Stories.dutch].waitForExistence(timeout: Self.timeout))
-        XCTAssertFalse(app.staticTexts[Stories.spanish].exists)
-        XCTAssertTrue(element(labelContaining: "Study language: Dutch", in: app.buttons)
-            .waitForExistence(timeout: Self.timeout))
     }
 
     func testEmptyLibraryShowsEmptyState() {
         launchApp(seed: false)
-        XCTAssertTrue(app.staticTexts["No Spanish Stories"].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.staticTexts["No Stories Yet"].waitForExistence(timeout: Self.timeout))
     }
 
     func testRenameStory() {
         launchApp()
-        let row = app.staticTexts[Stories.spanish]
+        let row = app.staticTexts[Stories.market]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         showContextMenu(on: row)
         let rename = app.buttons["Rename…"].firstMatch
@@ -36,11 +25,11 @@ final class LibraryUITests: UITestCase {
 
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: Self.timeout))
-        clearAndType(field, "Mercado nuevo")
+        clearAndType(field, "Nieuwe markt")
         renameButton.tap()
 
-        XCTAssertTrue(app.staticTexts["Mercado nuevo"].waitForExistence(timeout: Self.timeout))
-        XCTAssertFalse(app.staticTexts[Stories.spanish].exists)
+        XCTAssertTrue(app.staticTexts["Nieuwe markt"].waitForExistence(timeout: Self.timeout))
+        XCTAssertFalse(app.staticTexts[Stories.market].exists)
     }
 
     func testDeleteStoryFromContextMenu() {
@@ -52,7 +41,7 @@ final class LibraryUITests: UITestCase {
         XCTAssertTrue(delete.waitForExistence(timeout: Self.timeout))
         delete.tap()
         XCTAssertTrue(waitForDisappearance(app.staticTexts[Stories.twoPages]))
-        XCTAssertTrue(app.staticTexts[Stories.spanish].exists)
+        XCTAssertTrue(app.staticTexts[Stories.market].exists)
     }
 
     #if os(iOS)
@@ -86,18 +75,5 @@ final class LibraryUITests: UITestCase {
         field.typeKey(.delete, modifierFlags: [])
         #endif
         field.typeText(text)
-    }
-}
-
-extension UITestCase {
-    /// Pick a study language from the toolbar menu.
-    func chooseLanguage(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(languagePicker.waitForExistence(timeout: Self.timeout), "Language menu not found",
-                      file: file, line: line)
-        languagePicker.tap()
-        let item = element(labelContaining: name, in: app.buttons)
-        XCTAssertTrue(item.waitForExistence(timeout: Self.timeout), "\(name) not in language menu",
-                      file: file, line: line)
-        item.tap()
     }
 }

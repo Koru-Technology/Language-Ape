@@ -17,9 +17,9 @@ struct ReaderModelTests {
 
     // MARK: - Helpers
 
-    private func makeModel(_ pages: [String], title: String = "Cuento", language: StudyLanguage = .spanish,
+    private func makeModel(_ pages: [String], title: String = "Verhaal",
                            translator: FakeTranslator = FakeTranslator()) -> ReaderModel {
-        let story = Story(title: title, language: language)
+        let story = Story(title: title)
         context.insert(story)
         for text in pages { story.appendPage(text: text, imageData: nil) }
         let model = ReaderModel(story: story, translator: translator)
@@ -61,34 +61,34 @@ struct ReaderModelTests {
     // MARK: - Tap
 
     @Test func tapSelectsWordAndTranslates() async throws {
-        let model = makeModel(["Hola mundo bonito."])
+        let model = makeModel(["Hallo mooie wereld."])
         model.tap(at: point(word: 1))
 
-        #expect(model.selection?.selectedText == "mundo")
+        #expect(model.selection?.selectedText == "mooie")
         #expect(model.card?.phase == .loading)
-        #expect(model.card?.context == "Hola mundo bonito.")
+        #expect(model.card?.context == "Hallo mooie wereld.")
         await settle(model)
-        #expect(model.card?.source == "mundo")
-        #expect(model.card?.phase == .translated("EN(mundo)"))
-        #expect(model.card?.translation == "EN(mundo)")
+        #expect(model.card?.source == "mooie")
+        #expect(model.card?.phase == .translated("EN(mooie)"))
+        #expect(model.card?.translation == "EN(mooie)")
         #expect(model.selectionRect == CGRect(x: 60, y: 0, width: 50, height: 20))
     }
 
     @Test func cachedTranslationSkipsLoading() async throws {
         let translator = FakeTranslator()
-        let model = makeModel(["Hola mundo bonito."], translator: translator)
+        let model = makeModel(["Hallo mooie wereld."], translator: translator)
         model.tap(at: point(word: 0))
         await settle(model)
         model.closeCard()
 
         model.tap(at: point(word: 0))
-        #expect(model.card?.phase == .translated("EN(Hola)"))
+        #expect(model.card?.phase == .translated("EN(Hallo)"))
         #expect(model.translationTask == nil)
-        #expect(translator.requests == ["Hola"])
+        #expect(translator.requests == ["Hallo"])
     }
 
     @Test func tapOffWordsClosesCard() async throws {
-        let model = makeModel(["Hola mundo bonito."])
+        let model = makeModel(["Hallo mooie wereld."])
         model.tap(at: point(word: 0))
         await settle(model)
         #expect(model.card != nil)
@@ -100,7 +100,7 @@ struct ReaderModelTests {
     }
 
     @Test func closeCardClearsSelection() async throws {
-        let model = makeModel(["Hola mundo bonito."])
+        let model = makeModel(["Hallo mooie wereld."])
         model.tap(at: point(word: 2))
         model.closeCard()
         #expect(model.card == nil)
@@ -111,34 +111,34 @@ struct ReaderModelTests {
 
     @Test func dragForwardSelectsPhraseThenTranslatesOnEnd() async throws {
         let translator = FakeTranslator()
-        let model = makeModel(["Hola mundo bonito hoy."], translator: translator)
+        let model = makeModel(["Hallo mooie wereld vandaag."], translator: translator)
         model.dragChanged(start: point(word: 0), location: point(word: 1))
         #expect(model.card?.phase == .selecting)
-        #expect(model.card?.source == "Hola mundo")
+        #expect(model.card?.source == "Hallo mooie")
         model.dragChanged(start: point(word: 0), location: point(word: 2))
-        #expect(model.card?.source == "Hola mundo bonito")
+        #expect(model.card?.source == "Hallo mooie wereld")
         #expect(model.selection?.isDragging == true)
         #expect(translator.requests.isEmpty)
 
         model.dragEnded()
         #expect(model.selection?.isDragging == false)
         await settle(model)
-        #expect(model.card?.phase == .translated("EN(Hola mundo bonito)"))
-        #expect(translator.requests == ["Hola mundo bonito"])
+        #expect(model.card?.phase == .translated("EN(Hallo mooie wereld)"))
+        #expect(translator.requests == ["Hallo mooie wereld"])
     }
 
     @Test func dragBackwardSelectsSamePhrase() async throws {
-        let model = makeModel(["Hola mundo bonito hoy."])
+        let model = makeModel(["Hallo mooie wereld vandaag."])
         model.dragChanged(start: point(word: 3), location: point(word: 1))
-        #expect(model.card?.source == "mundo bonito hoy")
+        #expect(model.card?.source == "mooie wereld vandaag")
         model.dragEnded()
         await settle(model)
-        #expect(model.card?.phase == .translated("EN(mundo bonito hoy)"))
+        #expect(model.card?.phase == .translated("EN(mooie wereld vandaag)"))
     }
 
     @Test func dragEndedWithoutDragDoesNothing() {
         let translator = FakeTranslator()
-        let model = makeModel(["Hola mundo."], translator: translator)
+        let model = makeModel(["Hallo mooie."], translator: translator)
         model.dragEnded()
         #expect(model.card == nil)
         #expect(translator.requests.isEmpty)
@@ -147,15 +147,15 @@ struct ReaderModelTests {
     // MARK: - Failures
 
     @Test func notInstalledShowsInstallSheet() async throws {
-        let model = makeModel(["Hola mundo."], translator: FakeTranslator(failure: .notInstalled))
+        let model = makeModel(["Hallo mooie."], translator: FakeTranslator(failure: .notInstalled))
         model.tap(at: point(word: 0))
         await settle(model)
         #expect(model.showInstallSheet)
-        #expect(model.card?.phase == .failed("\(StudyLanguage.spanish.displayName) isn't downloaded."))
+        #expect(model.card?.phase == .failed("\(Dutch.displayName) isn't downloaded."))
     }
 
     @Test func otherFailureShowsMessage() async throws {
-        let model = makeModel(["Hola mundo."], translator: FakeTranslator(failure: .other("Boom")))
+        let model = makeModel(["Hallo mooie."], translator: FakeTranslator(failure: .other("Boom")))
         model.tap(at: point(word: 1))
         await settle(model)
         #expect(model.card?.phase == .failed("Boom"))
@@ -165,7 +165,7 @@ struct ReaderModelTests {
 
     @Test func retryAfterFailureTranslates() async throws {
         let translator = FakeTranslator(failure: .other("Boom"))
-        let model = makeModel(["Hola mundo."], translator: translator)
+        let model = makeModel(["Hallo mooie."], translator: translator)
         model.tap(at: point(word: 1))
         await settle(model)
         #expect(model.card?.phase == .failed("Boom"))
@@ -173,37 +173,37 @@ struct ReaderModelTests {
         translator.failure = nil
         model.translateSelection()
         await settle(model)
-        #expect(model.card?.phase == .translated("EN(mundo)"))
-        #expect(translator.requests == ["mundo", "mundo"])
+        #expect(model.card?.phase == .translated("EN(mooie)"))
+        #expect(translator.requests == ["mooie", "mooie"])
     }
 
     @Test func staleTranslationIsIgnored() async throws {
         let translator = FakeTranslator(delay: .milliseconds(30))
-        let model = makeModel(["Hola mundo bonito."], translator: translator)
+        let model = makeModel(["Hallo mooie wereld."], translator: translator)
         model.tap(at: point(word: 0))
         let first = model.translationTask
         model.tap(at: point(word: 2))
         await first?.value
         await settle(model)
-        #expect(model.card?.source == "bonito")
-        #expect(model.card?.phase == .translated("EN(bonito)"))
+        #expect(model.card?.source == "wereld")
+        #expect(model.card?.phase == .translated("EN(wereld)"))
     }
 
     @Test func dragCancelsPendingTranslation() async throws {
         let translator = FakeTranslator(delay: .milliseconds(30))
-        let model = makeModel(["Hola mundo bonito."], translator: translator)
+        let model = makeModel(["Hallo mooie wereld."], translator: translator)
         model.tap(at: point(word: 0))
         let pending = model.translationTask
         model.dragChanged(start: point(word: 1), location: point(word: 2))
         await pending?.value
-        #expect(model.card?.source == "mundo bonito")
+        #expect(model.card?.source == "mooie wereld")
         #expect(model.card?.phase == .selecting)
     }
 
     // MARK: - Saving
 
     @Test func toggleSaveSavesThenRemoves() async throws {
-        let model = makeModel(["Hola mundo. Adiós amigo."])
+        let model = makeModel(["Hallo mooie. Dag vriend."])
         model.tap(at: point(word: 1))
         await settle(model)
         let card = try #require(model.card)
@@ -212,11 +212,11 @@ struct ReaderModelTests {
         let saved = try savedWords()
         #expect(saved.count == 1)
         let word = try #require(saved.first)
-        #expect(word.term == "mundo")
-        #expect(word.translation == "EN(mundo)")
-        #expect(word.context == "Hola mundo.")
+        #expect(word.term == "mooie")
+        #expect(word.translation == "EN(mooie)")
+        #expect(word.context == "Hallo mooie.")
         #expect(word.storyID == model.story.id)
-        #expect(word.languageCode == "es")
+        #expect(word.languageCode == "nl")
         #expect(model.isSaved(card, savedKeys: Set(saved.map(\.key))))
 
         model.toggleSave(card, in: context)
@@ -225,7 +225,7 @@ struct ReaderModelTests {
     }
 
     @Test func toggleSaveWithoutTranslationDoesNotSave() throws {
-        let model = makeModel(["Hola mundo."], translator: FakeTranslator(delay: .milliseconds(30)))
+        let model = makeModel(["Hallo mooie."], translator: FakeTranslator(delay: .milliseconds(30)))
         model.tap(at: point(word: 0))
         let card = try #require(model.card)
         #expect(card.phase == .loading)
@@ -234,8 +234,8 @@ struct ReaderModelTests {
     }
 
     @Test func toggleSaveRemovesWordSavedWithDifferentCase() async throws {
-        let model = makeModel(["Hola mundo."])
-        SavedWord.upsert(term: "HOLA", translation: "hi", language: .spanish, context: "", storyID: nil, in: context)
+        let model = makeModel(["Hallo mooie."])
+        SavedWord.upsert(term: "HALLO", translation: "hi", context: "", storyID: nil, in: context)
         model.tap(at: point(word: 0))
         await settle(model)
         let card = try #require(model.card)
@@ -245,68 +245,68 @@ struct ReaderModelTests {
     }
 
     @Test func savedTermsAreHighlighted() throws {
-        let model = makeModel(["Hola mundo bonito hoy. El hotel."])
+        let model = makeModel(["Hallo mooie wereld vandaag. Het hotel."])
         #expect(model.highlighted.isEmpty)
-        model.updateSavedTerms(["mundo", "bonito hoy", "el"])
+        model.updateSavedTerms(["mooie", "wereld vandaag", "het"])
 
         let page = try #require(model.page)
-        let mundo = try tokenIndex(of: "mundo", in: model)
-        let bonito = try tokenIndex(of: "bonito", in: model)
-        let hoy = try tokenIndex(of: "hoy", in: model)
-        let el = try tokenIndex(of: "El", in: model)
-        var expected: Set<Int> = [mundo, el]
-        expected.formUnion(bonito...hoy)   // includes the space inside the phrase
+        let mooie = try tokenIndex(of: "mooie", in: model)
+        let wereld = try tokenIndex(of: "wereld", in: model)
+        let vandaag = try tokenIndex(of: "vandaag", in: model)
+        let el = try tokenIndex(of: "Het", in: model)
+        var expected: Set<Int> = [mooie, el]
+        expected.formUnion(wereld...vandaag)   // includes the space inside the phrase
         #expect(model.highlighted == expected)
         #expect(!model.highlighted.contains(try tokenIndex(of: "hotel", in: model)))
-        #expect(page.tokens[bonito + 1].text == " ")
+        #expect(page.tokens[wereld + 1].text == " ")
 
         model.updateSavedTerms([])
         #expect(model.highlighted.isEmpty)
     }
 
     @Test func highlightsSurvivePageChanges() throws {
-        let model = makeModel(["Hola mundo.", "Otro mundo."])
-        model.updateSavedTerms(["mundo"])
+        let model = makeModel(["Hallo mooie.", "Andere mooie."])
+        model.updateSavedTerms(["mooie"])
         model.goForward()
         model.rebuildPage()
-        #expect(model.highlighted == [try tokenIndex(of: "mundo", in: model)])
+        #expect(model.highlighted == [try tokenIndex(of: "mooie", in: model)])
     }
 
     // MARK: - Pages
 
     @Test func rebuildStripsTitleAndPageNumbers() throws {
-        let model = makeModel(["El viaje\n\nHola mundo.\n\n12"], title: "El viaje")
-        #expect(model.page?.text == "Hola mundo.")
+        let model = makeModel(["De reis\n\nHallo mooie.\n\n12"], title: "De reis")
+        #expect(model.page?.text == "Hallo mooie.")
     }
 
     @Test func rebuildKeepsTitleSentenceInBody() throws {
-        let model = makeModel(["El viaje.\n\nHola mundo."], title: "El viaje")
-        #expect(model.page?.text == "El viaje.\n\nHola mundo.")
+        let model = makeModel(["De reis.\n\nHallo mooie."], title: "De reis")
+        #expect(model.page?.text == "De reis.\n\nHallo mooie.")
     }
 
     @Test func rebuildClearsCardAndFrames() async throws {
-        let model = makeModel(["Hola mundo.", "Adiós."])
+        let model = makeModel(["Hallo mooie.", "Dag."])
         model.tap(at: point(word: 0))
         await settle(model)
         model.goForward()
         model.rebuildPage()
         #expect(model.card == nil)
         #expect(model.frames.frames.isEmpty)
-        #expect(model.page?.text == "Adiós.")
+        #expect(model.page?.text == "Dag.")
     }
 
     @Test func rebuildClampsIndexWhenPagesShrink() throws {
-        let model = makeModel(["Uno.", "Dos.", "Tres."])
+        let model = makeModel(["Een.", "Twee.", "Drie."])
         model.pageIndex = 2
         model.rebuildPage()
-        #expect(model.page?.text == "Tres.")
+        #expect(model.page?.text == "Drie.")
 
         let last = try #require(model.story.sortedPages.last)
         model.story.pages.removeAll { $0 === last }
         context.delete(last)
         model.rebuildPage()
         #expect(model.pageIndex == 1)
-        #expect(model.page?.text == "Dos.")
+        #expect(model.page?.text == "Twee.")
     }
 
     @Test func storyWithoutPagesHasNoPage() {
@@ -319,7 +319,7 @@ struct ReaderModelTests {
     }
 
     @Test func pageNavigation() {
-        let model = makeModel(["Uno.", "Dos.", "Tres."])
+        let model = makeModel(["Een.", "Twee.", "Drie."])
         #expect(!model.canGoBack)
         #expect(model.canGoForward)
         model.goBack()
@@ -332,20 +332,20 @@ struct ReaderModelTests {
         #expect(!model.canGoForward)
         model.goForward()
         #expect(model.pageIndex == 2)
-        #expect(model.currentPage?.text == "Tres.")
+        #expect(model.currentPage?.text == "Drie.")
 
         model.goBack()
         #expect(model.pageIndex == 1)
     }
 
     @Test func singlePageCannotNavigate() {
-        let model = makeModel(["Uno."])
+        let model = makeModel(["Een."])
         #expect(!model.canGoBack)
         #expect(!model.canGoForward)
     }
 
     @Test func pageCountChangedJumpsToNewPage() {
-        let model = makeModel(["Uno.", "Dos."])
+        let model = makeModel(["Een.", "Twee."])
         model.pageCountChanged(from: 1, to: 2)
         #expect(model.pageIndex == 1)
         model.pageCountChanged(from: 2, to: 1)
@@ -353,7 +353,7 @@ struct ReaderModelTests {
     }
 
     @Test func didAppearSetsLastOpened() {
-        let model = makeModel(["Uno."])
+        let model = makeModel(["Een."])
         #expect(model.story.lastOpenedAt == nil)
         let before = Date.now
         model.didAppear()
@@ -362,29 +362,28 @@ struct ReaderModelTests {
         #expect(opened! >= before)
     }
 
-    // MARK: - Japanese
+    // MARK: - Sample story
 
-    @Test func japaneseTapSelectsWordWithoutSpaces() async throws {
-        let sample = SampleStories.sample(for: .japanese)
-        let model = makeModel([sample.text], title: sample.title, language: .japanese)
+    @Test func sampleStoryTapTranslatesFirstWord() async throws {
+        let sample = SampleStories.market
+        let model = makeModel([sample.text], title: sample.title)
         let page = try #require(model.page)
-        #expect(!page.text.contains(" "))
         let firstWordIndex = try #require(page.tokens.firstIndex { $0.isWord })
-        let firstWord = page.tokens[firstWordIndex].text
+        #expect(page.tokens[firstWordIndex].text == "Elke")
 
         model.tap(at: point(word: 0))
         #expect(model.selection?.selection == firstWordIndex...firstWordIndex)
         await settle(model)
-        #expect(model.card?.phase == .translated("EN(\(firstWord))"))
-        #expect(firstWord.count < page.text.count)
+        #expect(model.card?.phase == .translated("EN(Elke)"))
     }
 
-    @Test func japaneseDragJoinsWithoutSpaces() async throws {
-        let model = makeModel(["私は学生です。"], language: .japanese)
+    @Test func accentedWordsAreSelectedWhole() async throws {
+        let model = makeModel(["Ze drinkt één kop koffie in het café."])
         let page = try #require(model.page)
-        let words = page.tokens.filter { $0.isWord }.map { $0.text }
-        #expect(words.count >= 3)
-        model.dragChanged(start: point(word: 0), location: point(word: 2))
-        #expect(model.card?.source == words[0...2].joined())
+        let words = page.tokens.filter(\.isWord).map(\.text)
+        #expect(words.contains("één"))
+        #expect(words.contains("café"))
+        model.dragChanged(start: point(word: 2), location: point(word: 4))
+        #expect(model.card?.source == "één kop koffie")
     }
 }

@@ -6,6 +6,6 @@ final class SmokeUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Un día en el mercado"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Op de markt"].waitForExistence(timeout: 10))
     }
 }

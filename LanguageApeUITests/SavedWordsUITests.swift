@@ -10,38 +10,38 @@ final class SavedWordsUITests: UITestCase {
 
     func testSearchFiltersWordsAndTranslations() {
         launchApp()
-        saveWords(["mercado", "abuela"], from: Stories.spanish)
+        saveWords(["markt", "koffie"], from: Stories.market)
         openSidebarItem("Saved Words")
-        XCTAssertTrue(app.staticTexts["mercado"].waitForExistence(timeout: Self.timeout))
-        XCTAssertTrue(app.staticTexts["abuela"].exists)
+        XCTAssertTrue(app.staticTexts["markt"].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.staticTexts["koffie"].exists)
 
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: Self.timeout))
         search.tap()
-        search.typeText("abue")
-        XCTAssertTrue(waitForDisappearance(app.staticTexts["mercado"]))
-        XCTAssertTrue(app.staticTexts["abuela"].exists)
+        search.typeText("koff")
+        XCTAssertTrue(waitForDisappearance(app.staticTexts["markt"]))
+        XCTAssertTrue(app.staticTexts["koffie"].exists)
     }
 
     func testDeleteSavedWord() {
         launchApp()
-        saveWords(["mercado", "abuela"], from: Stories.spanish)
+        saveWords(["markt", "koffie"], from: Stories.market)
         openSidebarItem("Saved Words")
-        let row = app.staticTexts["mercado"]
+        let row = app.staticTexts["markt"]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         showContextMenu(on: row)
         let delete = app.buttons["Delete"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: Self.timeout))
         delete.tap()
         XCTAssertTrue(waitForDisappearance(row))
-        XCTAssertTrue(app.staticTexts["abuela"].exists)
+        XCTAssertTrue(app.staticTexts["koffie"].exists)
     }
 
     func testOpenStoryFromSavedWord() {
         launchApp()
-        saveWords(["mercado"], from: Stories.spanish)
+        saveWords(["markt"], from: Stories.market)
         openSidebarItem("Saved Words")
-        let row = app.staticTexts["mercado"]
+        let row = app.staticTexts["markt"]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         row.tap()
 
@@ -49,17 +49,8 @@ final class SavedWordsUITests: UITestCase {
         XCTAssertTrue(openStory.waitForExistence(timeout: Self.timeout))
         openStory.tap()
 
-        XCTAssertTrue(word("mercado").waitForExistence(timeout: Self.timeout), "Reader didn't open")
-        XCTAssertEqual(word("mercado").value as? String, "Saved")
-    }
-
-    func testSavedWordsArePerLanguage() {
-        launchApp()
-        saveWords(["mercado"], from: Stories.spanish)
-        openSidebarItem("Saved Words")
-        XCTAssertTrue(app.staticTexts["mercado"].waitForExistence(timeout: Self.timeout))
-        chooseLanguage("Dutch")
-        XCTAssertTrue(app.staticTexts["No Saved Words"].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(word("markt").waitForExistence(timeout: Self.timeout), "Reader didn't open")
+        XCTAssertEqual(word("markt").value as? String, "Saved")
     }
 
     // MARK: - Helpers

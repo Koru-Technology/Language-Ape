@@ -3,12 +3,12 @@ import Testing
 
 struct TokenizerTests {
     @Test(arguments: [
-        (StudyLanguage.spanish, "¿Dónde está la biblioteca? Está al lado del café, ¡claro!"),
-        (StudyLanguage.dutch, "Ik woon in Amsterdam. Het is een mooie stad, vind je niet?"),
-        (StudyLanguage.japanese, "私は学生です。毎日、日本語を勉強しています。"),
+        "Ik woon in Amsterdam. Het is een mooie stad, vind je niet?",
+        "Waar is de bibliotheek? Naast het café, natuurlijk!",
+        "Ze zei: \u{201C}Het is 's avonds koud.\u{201D}",
     ])
-    func tokensRebuildOriginal(language: StudyLanguage, text: String) {
-        let tokens = Tokenizer.tokenize(text, language: language)
+    func tokensRebuildOriginal(text: String) {
+        let tokens = Tokenizer.tokenize(text)
         #expect(tokens.map(\.text).joined() == text)
         // Ranges are contiguous and cover the whole string.
         #expect(tokens.first?.range.lowerBound == text.startIndex)
@@ -18,35 +18,33 @@ struct TokenizerTests {
         }
     }
 
-    @Test func japaneseIsSegmentedIntoWords() {
-        let words = Tokenizer.tokenize("私は学生です", language: .japanese).filter(\.isWord)
-        #expect(words.count >= 3)
-        #expect(words.map(\.text).joined() == "私は学生です")
-    }
-
-    @Test func spanishWordsAndPunctuation() {
-        let tokens = Tokenizer.tokenize("¿Qué tal, amigo?", language: .spanish)
-        #expect(tokens.filter(\.isWord).map(\.text) == ["Qué", "tal", "amigo"])
+    @Test func dutchWordsAndPunctuation() {
+        let tokens = Tokenizer.tokenize("Hoe gaat het, vriend?")
+        #expect(tokens.filter(\.isWord).map(\.text) == ["Hoe", "gaat", "het", "vriend"])
         for token in tokens where token.text.allSatisfy({ $0.isPunctuation || $0.isWhitespace }) {
             #expect(!token.isWord)
         }
     }
 
     @Test func punctuationIsNotAWord() {
-        for language in StudyLanguage.allCases {
-            let tokens = Tokenizer.tokenize("Hola. 「はい」! ¿Sí?", language: language)
-            for token in tokens where !token.text.contains(where: { $0.isLetter || $0.isNumber }) {
-                #expect(!token.isWord, "\(token.text) should not be a word in \(language)")
-            }
+        let tokens = Tokenizer.tokenize("Hallo. (Ja)! Echt?")
+        for token in tokens where !token.text.contains(where: { $0.isLetter || $0.isNumber }) {
+            #expect(!token.isWord, "\(token.text) should not be a word")
         }
     }
 
     @Test func whitespaceIsSeparateFromPunctuation() {
-        let tokens = Tokenizer.tokenize("Hola, mundo", language: .spanish)
-        #expect(tokens.map(\.text) == ["Hola", ",", " ", "mundo"])
+        let tokens = Tokenizer.tokenize("Hallo, wereld")
+        #expect(tokens.map(\.text) == ["Hallo", ",", " ", "wereld"])
+    }
+
+    @Test func accentedWordsStayWhole() {
+        let words = Tokenizer.tokenize("Wij gaan naar het café en drinken één kopje thee.").filter(\.isWord).map(\.text)
+        #expect(words.contains("café"))
+        #expect(words.contains("één"))
     }
 
     @Test func emptyStringHasNoTokens() {
-        #expect(Tokenizer.tokenize("", language: .dutch).isEmpty)
+        #expect(Tokenizer.tokenize("").isEmpty)
     }
 }
