@@ -39,7 +39,7 @@ nonisolated enum OnboardingStep: Int, CaseIterable, Identifiable {
         case (.tap, .pointer): "Click any word on the page to see its translation right above it."
         case (.drag, .touch): "Touch and hold a word, then drag across the words you want. Let go to translate the whole phrase."
         case (.drag, .pointer): "Click and drag across several words. Let go to translate the whole phrase."
-        case (.save, _): "Tap the star to save a word or phrase. Saved words are highlighted in yellow wherever they appear, and listed under Saved Words."
+        case (.save, _): "Tap the star to add a word or phrase to your study list. Words on your study list are highlighted in yellow wherever they appear."
         }
     }
 

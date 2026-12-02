@@ -36,6 +36,7 @@ class UITestCase: XCTestCase {
     func launchApp(packs: Packs = .installed,
                    translation: Translation = .ok, seed: Bool = true,
                    onboarding: Bool = false,
+                   revealHidden: Bool = false,
                    arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"] + arguments
@@ -44,6 +45,7 @@ class UITestCase: XCTestCase {
             "UITEST_TRANSLATION": translation.rawValue,
             "UITEST_SEED": seed ? "samples" : "empty",
             "UITEST_ONBOARDING": onboarding ? "show" : "skip",
+            "UITEST_REVEAL": revealHidden ? "hidden" : "immediate",
         ]
         app.launch()
         self.app = app
@@ -57,8 +59,10 @@ class UITestCase: XCTestCase {
 
     var popover: XCUIElement { app.otherElements["translationPopover"] }
     var translationText: XCUIElement { app.staticTexts["translationText"] }
-    var saveButton: XCUIElement { app.buttons["Save Word"].firstMatch }
-    var unsaveButton: XCUIElement { app.buttons["Remove from Saved Words"].firstMatch }
+    var saveButton: XCUIElement { app.buttons["Add to Study List"].firstMatch }
+    var unsaveButton: XCUIElement { app.buttons["Remove from Study List"].firstMatch }
+    /// The book button that reveals a hidden translation (`UITEST_REVEAL=hidden`).
+    var revealButton: XCUIElement { app.buttons["revealButton"].firstMatch }
 
     func element(labelContaining text: String, in query: XCUIElementQuery) -> XCUIElement {
         query.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
@@ -66,7 +70,7 @@ class UITestCase: XCTestCase {
 
     // MARK: - Navigation
 
-    /// Go to "Library" or "Saved Words". On iPhone the split view is collapsed, so this pops back
+    /// Go to "Library" or "Study List". On iPhone the split view is collapsed, so this pops back
     /// to the sidebar first; on Mac and iPad the sidebar is always visible.
     func openSidebarItem(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let item = app.staticTexts[title].firstMatch
@@ -86,7 +90,7 @@ class UITestCase: XCTestCase {
 
     #if os(iOS)
     private var isSidebarVisible: Bool {
-        app.navigationBars["Language Ape"].exists && app.staticTexts["Saved Words"].exists
+        app.navigationBars["Language Ape"].exists && app.staticTexts["Study List"].exists
     }
     #endif
 

@@ -24,6 +24,12 @@ struct TranslationCardContent: Equatable {
     var sentenceKeyPhrases: [KeyPhrase] = []
     /// What the lexicon knows about the selected word (de/het, forms, separable verb, compound).
     var insight: WordInsight? = nil
+    /// False while the popover hides the translation behind the book button (`PopoverRevealMode.hidden`).
+    var isRevealed = true
+    /// True after the pencil: `source` is text the learner typed, not the selection.
+    var isEdited = false
+    /// The star was tapped before the translation arrived; the word is saved when it does.
+    var savePending = false
     /// True in the separable-verb reading: `source` is then the infinitive ("opbellen") rather than
     /// the tapped word.
     var usesSeparableVerb: Bool { insight?.reading == .separable }
@@ -66,24 +72,165 @@ struct TranslationPopover: View {
     var onToggleSeparable: () -> Void = {}
     /// The idiom line: switch to the idiom, or back to the word.
     var onToggleIdiom: () -> Void = {}
+    /// The book button (hidden mode): show the translation and details.
+    var onReveal: () -> Void = {}
+    /// The pencil's Done (or Enter): translate the edited word or phrase instead.
+    var onEdit: (String) -> Void = { _ in }
+
+    @State private var isEditing = false
+    @State private var draft = ""
+    @FocusState private var editorFocused: Bool
 
     @State private var hasDefinition = false
 
     var body: some View {
+        Group {
+            if isEditing {
+                editor
+            } else if content.isRevealed || content.phase == .selecting {
+                revealedBody
+            } else {
+                hiddenBody
+            }
+        }
+        .onChange(of: content.source) { isEditing = false }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.separator, lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .contextMenu {
+            if content.isRevealed, content.translation != nil {
+                Button("Copy Translation", systemImage: "doc.on.doc") { copy(content.translation) }
+            }
+            if let sentence = content.sentenceTranslation {
+                Button("Copy Sentence Translation", systemImage: "doc.on.doc") { copy(sentence) }
+            }
+        }
+        .task(id: content.source) {
+            hasDefinition = DictionaryLookup.hasDefinition(for: content.source)
+        }
+        .onChange(of: content.source) { onStopSpeaking() }
+        .onDisappear(perform: onStopSpeaking)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Translation")
+        .accessibilityIdentifier("translationPopover")
+    }
+
+    /// Hidden mode, before the book is tapped: only the study-list star and the book button, so the
+    /// learner can try to recall the meaning first.
+    private var hiddenBody: some View {
+        HStack(spacing: 16) {
+            starButton
+            editButton
+            Button(action: onReveal) {
+                Label("Show Translation", systemImage: "book")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .imageScale(.large)
+            .keyboardShortcut(.return, modifiers: [])
+            .accessibilityIdentifier("revealButton")
+            #if os(macOS)
+            // Space reveals too.
+            Button("Show Translation", action: onReveal)
+                .keyboardShortcut(.space, modifiers: [])
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
+            #endif
+        }
+    }
+
+    /// The pencil: edit the word or phrase in place (fix an OCR error, type the dictionary form).
+    private var editButton: some View {
+        Button {
+            draft = content.source
+            isEditing = true
+            editorFocused = true
+        } label: {
+            Label("Edit Word", systemImage: "pencil")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .imageScale(.large)
+        .accessibilityIdentifier("editButton")
+    }
+
+    /// The pencil's text field: Done or Enter confirms, Escape (Mac) or the cancel button cancels.
+    private var editor: some View {
+        HStack(spacing: 8) {
+            TextField("Word or phrase", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .focused($editorFocused)
+                .onSubmit(confirmEdit)
+                .submitLabel(.done)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .frame(minWidth: 160)
+                .accessibilityIdentifier("editField")
+            Button("Done", action: confirmEdit)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("editDone")
+            Button {
+                isEditing = false
+            } label: {
+                Label("Cancel Editing", systemImage: "xmark.circle.fill")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("editCancel")
+        }
+        .onAppear { editorFocused = true }
+    }
+
+    private func confirmEdit() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        isEditing = false
+        guard !text.isEmpty, text != content.source else { return }
+        onEdit(text)
+    }
+
+    /// Add to or remove from the study list; a spinner while a save waits for its translation.
+    @ViewBuilder
+    private var starButton: some View {
+        if content.savePending {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityLabel("Adding to Study List")
+        } else {
+            Button(action: onToggleSave) {
+                Label(isSaved ? "Remove from Study List" : "Add to Study List",
+                      systemImage: isSaved ? "star.fill" : "star")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .imageScale(.large)
+            .accessibilityIdentifier("star")
+        }
+    }
+
+    private var revealedBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let insight = content.insight, content.phase != .selecting {
                 headword(insight)
             }
             HStack(alignment: .center, spacing: 10) {
                 translationView
-                if content.translation != nil || isSaved {
-                    Button(action: onToggleSave) {
-                        Label(isSaved ? "Remove from Saved Words" : "Save Word",
-                              systemImage: isSaved ? "star.fill" : "star")
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .imageScale(.large)
+                if content.phase != .selecting {
+                    editButton
+                }
+                if content.translation != nil || isSaved || content.savePending {
+                    starButton
                 }
             }
             if let insight = content.insight, content.phase != .selecting {
@@ -102,30 +249,6 @@ struct TranslationPopover: View {
                     .accessibilityIdentifier("lexiconAttribution")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.separator, lineWidth: 0.5)
-        }
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-        .contextMenu {
-            if content.translation != nil {
-                Button("Copy Translation", systemImage: "doc.on.doc") { copy(content.translation) }
-            }
-            if let sentence = content.sentenceTranslation {
-                Button("Copy Sentence Translation", systemImage: "doc.on.doc") { copy(sentence) }
-            }
-        }
-        .task(id: content.source) {
-            hasDefinition = DictionaryLookup.hasDefinition(for: content.source)
-        }
-        .onChange(of: content.source) { onStopSpeaking() }
-        .onDisappear(perform: onStopSpeaking)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Translation")
-        .accessibilityIdentifier("translationPopover")
     }
 
     @ViewBuilder

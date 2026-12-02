@@ -1,17 +1,17 @@
 import XCTest
 
-/// The Saved Words list: search, delete, and opening the story a word came from.
+/// The Study List: search, delete, and opening the story a word came from.
 final class SavedWordsUITests: UITestCase {
     func testEmptyStateBeforeSavingAnything() {
         launchApp()
-        openSidebarItem("Saved Words")
-        XCTAssertTrue(app.staticTexts["No Saved Words"].waitForExistence(timeout: Self.timeout))
+        openSidebarItem("Study List")
+        XCTAssertTrue(app.staticTexts["Your Study List Is Empty"].waitForExistence(timeout: Self.timeout))
     }
 
     func testSearchFiltersWordsAndTranslations() {
         launchApp()
         saveWords(["markt", "koffie"], from: Stories.market)
-        openSidebarItem("Saved Words")
+        openSidebarItem("Study List")
         XCTAssertTrue(app.staticTexts["markt"].waitForExistence(timeout: Self.timeout))
         XCTAssertTrue(app.staticTexts["koffie"].exists)
 
@@ -26,7 +26,7 @@ final class SavedWordsUITests: UITestCase {
     func testDeleteSavedWord() {
         launchApp()
         saveWords(["markt", "koffie"], from: Stories.market)
-        openSidebarItem("Saved Words")
+        openSidebarItem("Study List")
         let row = app.staticTexts["markt"]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         showContextMenu(on: row)
@@ -40,7 +40,7 @@ final class SavedWordsUITests: UITestCase {
     func testOpenStoryFromSavedWord() {
         launchApp()
         saveWords(["markt"], from: Stories.market)
-        openSidebarItem("Saved Words")
+        openSidebarItem("Study List")
         let row = app.staticTexts["markt"]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         row.tap()

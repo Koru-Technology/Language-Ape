@@ -1,13 +1,13 @@
 import SwiftData
 import SwiftUI
 
-/// Saved words, newest first, searchable, deletable.
+/// The Study List: saved words, newest first, searchable, deletable.
 struct VocabularyView: View {
     @State private var searchText = ""
 
     var body: some View {
         SavedWordList(searchText: searchText)
-            .navigationTitle("Saved Words")
+            .navigationTitle("Study List")
             .searchable(text: $searchText, prompt: "Search words, translations or notes")
     }
 }
@@ -32,9 +32,9 @@ private struct SavedWordList: View {
         Group {
             if words.isEmpty {
                 ContentUnavailableView {
-                    Label("No Saved Words", systemImage: "star")
+                    Label("Your Study List Is Empty", systemImage: "star")
                 } description: {
-                    Text("While reading, select a word or phrase and tap the star to save it here.")
+                    Text("While reading, select a word or phrase and tap the star to add it to your study list.")
                 }
             } else if filtered.isEmpty {
                 ContentUnavailableView.search(text: searchText)
@@ -100,16 +100,27 @@ private struct SavedWordRow: View {
     }
 }
 
-/// A saved word's details. The translation and note are editable and save automatically.
+/// A study-list word's details. The translation and note are editable and save automatically.
+/// The context sentence links back to the place in the story where the word was saved.
 private struct SavedWordDetail: View {
     @Bindable var word: SavedWord
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
 
-    private func storyExists(_ id: UUID) -> Bool {
+    private func story(_ id: UUID) -> Story? {
         let descriptor = FetchDescriptor<Story>(predicate: #Predicate { $0.id == id })
-        return ((try? modelContext.fetchCount(descriptor)) ?? 0) > 0
+        return try? modelContext.fetch(descriptor).first
+    }
+
+    /// The story this word came from, if it still exists.
+    private var sourceStory: Story? { word.storyID.flatMap(story) }
+
+    /// Close the sheet and open the story where the word was saved.
+    private func openSource(_ story: Story) {
+        let location = SavedWordLocation.locate(word, in: story)
+        dismiss()
+        appState.openStory(id: story.id, at: location)
     }
 
     var body: some View {
@@ -127,6 +138,31 @@ private struct SavedWordDetail: View {
                         }
                     }
                 }
+                // Context first, so its link back to the story is visible in the half-height sheet.
+                if !word.context.isEmpty {
+                    Section("Context") {
+                        if let story = sourceStory {
+                            Button { openSource(story) } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(SavedWordDisplay.highlightedContext(of: word.savedTerm))
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Image(systemName: "arrow.up.forward")
+                                        .foregroundStyle(.tint)
+                                        .accessibilityHidden(true)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens \(story.title) where you saved this word.")
+                            .accessibilityIdentifier("contextLink")
+                        } else {
+                            Text(SavedWordDisplay.highlightedContext(of: word.savedTerm))
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
                 Section("Translation") {
                     TextField("Translation", text: $word.translation, axis: .vertical)
                         .accessibilityIdentifier("savedWordTranslation")
@@ -136,30 +172,21 @@ private struct SavedWordDetail: View {
                         .lineLimit(2...6)
                         .accessibilityIdentifier("savedWordNote")
                 }
-                if !word.context.isEmpty {
-                    Section("Context") {
-                        Text(SavedWordDisplay.highlightedContext(of: word.savedTerm))
-                            .textSelection(.enabled)
-                    }
-                }
                 Section {
                 } footer: {
                     Text("Saved \(word.createdAt.formatted(date: .abbreviated, time: .shortened))")
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Saved Word")
+            .navigationTitle("Word Details")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 // In the toolbar so it's visible even when the sheet is half height.
-                if let storyID = word.storyID, storyExists(storyID) {
+                if let story = sourceStory {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Open Story", systemImage: "book") {
-                            dismiss()
-                            appState.openStory(id: storyID)
-                        }
+                        Button("Open Story", systemImage: "book") { openSource(story) }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {

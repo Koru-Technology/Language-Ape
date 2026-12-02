@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shown instead of Library and Saved Words until Apple's Dutch translation pack is installed:
+/// Shown instead of the Library and Study List until Apple's Dutch translation pack is installed:
 /// on first launch, and again if the pack is removed.
 struct WelcomeView: View {
     @Environment(AppState.self) private var appState

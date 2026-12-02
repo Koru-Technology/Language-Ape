@@ -11,7 +11,7 @@ final class SavedWordEditingUITests: UITestCase {
         saveButton.tap()
         XCTAssertTrue(unsaveButton.waitForExistence(timeout: Self.timeout))
 
-        openSidebarItem("Saved Words")
+        openSidebarItem("Study List")
         let row = app.staticTexts["markt"]
         XCTAssertTrue(row.waitForExistence(timeout: Self.timeout))
         row.tap()

@@ -74,10 +74,11 @@ final class ReaderModel {
         translationTask?.cancel()
         card = nil
         linkedTokens = []
-        frames.frames = [:]
+        frames.reset(for: nil)
         if let currentPage {
             let paragraphs = PageCleaner.clean(currentPage.paragraphs, title: story.title)
             let newPage = ReaderPage(paragraphs: paragraphs)
+            frames.reset(for: newPage.id)
             page = newPage
             selection = SelectionModel(page: newPage)
         } else {
@@ -163,11 +164,26 @@ final class ReaderModel {
     func tap(at location: CGPoint) {
         guard var model = selection else { return }
         if model.tap(at: location, frames: frames.frames) {
+            // A tap inside a highlighted study-list phrase selects the whole phrase.
+            if let index = model.selection?.lowerBound,
+               let run = Self.highlightedRun(around: index, highlighted: highlighted), run.count > 1 {
+                model.select(run)
+            }
             selection = model
             translateSelection()
         } else {
             closeCard()
         }
+    }
+
+    /// The contiguous run of highlighted tokens containing `index` (a saved phrase's words and the
+    /// spaces between them), or nil when `index` isn't highlighted.
+    nonisolated static func highlightedRun(around index: Int, highlighted: Set<Int>) -> ClosedRange<Int>? {
+        guard highlighted.contains(index) else { return nil }
+        var lower = index, upper = index
+        while highlighted.contains(lower - 1) { lower -= 1 }
+        while highlighted.contains(upper + 1) { upper += 1 }
+        return lower...upper
     }
 
     func dragChanged(start: CGPoint, location: CGPoint) {
@@ -184,6 +200,53 @@ final class ReaderModel {
         }
     }
 
+    // MARK: - Reveal
+    // With `PopoverRevealMode.hidden`, a new selection's popover shows only the study-list star and a
+    // book button; the translation is still fetched in the background, so revealing is instant.
+
+    /// Set by the view from the user's setting. `.immediate` keeps the popover fully shown.
+    @ObservationIgnored var revealMode: PopoverRevealMode = .immediate
+    /// Whether the current selection's popover has been revealed. Readings and retries keep it.
+    @ObservationIgnored private var isRevealed = true
+    /// Where to save once the translation arrives, after the star was tapped too early.
+    @ObservationIgnored private var pendingSaveContext: ModelContext?
+
+    /// The book button: show the translation and details.
+    func revealTranslation() {
+        isRevealed = true
+        card?.isRevealed = true
+    }
+
+    /// The star: add to or remove from the study list. Before the translation has arrived, a new
+    /// word is saved as soon as it does (never with an empty translation).
+    func saveTapped(in modelContext: ModelContext) {
+        guard let content = card, content.phase != .selecting else { return }
+        let key = SavedWord.makeKey(term: content.source)
+        let alreadySaved = ((try? modelContext.fetchCount(
+            FetchDescriptor<SavedWord>(predicate: #Predicate { $0.key == key }))) ?? 0) > 0
+        if content.translation != nil || alreadySaved {
+            pendingSaveContext = nil
+            card?.savePending = false
+            toggleSave(content, in: modelContext)
+        } else if case .loading = content.phase {
+            pendingSaveContext = modelContext
+            card?.savePending = true
+        }
+    }
+
+    /// Save the word the star was tapped for, now that its translation has arrived.
+    private func completePendingSave() {
+        guard let context = pendingSaveContext, let content = card, content.translation != nil else { return }
+        pendingSaveContext = nil
+        card?.savePending = false
+        toggleSave(content, in: context)
+    }
+
+    private func cancelPendingSave() {
+        pendingSaveContext = nil
+        card?.savePending = false
+    }
+
     func dragEnded() {
         guard var model = selection, model.isDragging else { return }
         model.endDrag()
@@ -192,6 +255,7 @@ final class ReaderModel {
     }
 
     func closeCard() {
+        pendingSaveContext = nil
         translationTask?.cancel()
         card = nil
         linkedTokens = []
@@ -204,6 +268,14 @@ final class ReaderModel {
     /// A confidently detected split separable verb is applied straight away (see `WordInsight.reading`).
     func translateSelection() {
         guard let model = selection, let text = model.selectedText else { return }
+        // Never translate a selection of only spaces or punctuation.
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else {
+            closeCard()
+            return
+        }
+        // A new selection starts hidden or revealed per the setting.
+        isRevealed = revealMode == .immediate
+        pendingSaveContext = nil
         let insight = model.selection.flatMap { insightBuilder.insight(for: $0, in: model.page) }
         present(text: text, context: model.context ?? "", insight: insight)
     }
@@ -225,7 +297,9 @@ final class ReaderModel {
                 var content = TranslationCardContent(source: idiom.phrase, context: context,
                                                      phase: .translated(idiom.gloss))
                 content.insight = insight
+                content.isRevealed = isRevealed
                 card = content
+                completePendingSave()
             }
         case .word?, nil:
             startTranslation(of: text, context: context, insight: insight)
@@ -239,9 +313,15 @@ final class ReaderModel {
 
         var content = TranslationCardContent(source: text, context: context, phase: .loading)
         content.insight = insight
+        content.isRevealed = isRevealed
+        content.isEdited = insight?.isTyped ?? false
+        // A save requested for another text (e.g. before switching readings) doesn't carry over.
+        if card?.source != text { pendingSaveContext = nil }
+        content.savePending = pendingSaveContext != nil
         if let cached = translator.cachedTranslation(of: text) {
             content.phase = .translated(cached)
             card = content
+            completePendingSave()
             return
         }
         card = content
@@ -251,18 +331,33 @@ final class ReaderModel {
             switch result {
             case .success(let translation):
                 card?.phase = .translated(translation)
+                completePendingSave()
             case .failure(.notInstalled):
+                cancelPendingSave()
                 card?.phase = .failed("\(Dutch.displayName) isn't downloaded.")
                 showInstallSheet = true
             case .failure(.other(let message)):
+                cancelPendingSave()
                 card?.phase = .failed(message)
             }
         }
     }
 
+    /// The popover's pencil: translate `text` instead of the selection, e.g. to fix an OCR error or
+    /// type the dictionary form. The star then saves `text`, with the original sentence as context.
+    func editSource(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let content = card, !trimmed.isEmpty, trimmed != content.source else { return }
+        pendingSaveContext = nil
+        linkedTokens = []
+        startTranslation(of: trimmed, context: content.context, insight: insightBuilder.insight(forTyped: trimmed))
+    }
+
     /// The popover's Retry: translate the card's text again, in the same reading.
     func retryTranslation() {
-        if let card, let insight = card.insight {
+        if let card, card.isEdited {
+            startTranslation(of: card.source, context: card.context, insight: card.insight)
+        } else if let card, let insight = card.insight {
             present(text: insight.word, context: card.context, insight: insight)
         } else {
             translateSelection()
@@ -316,8 +411,16 @@ final class ReaderModel {
             modelContext.delete(existing)
         } else if let translation = content.translation {
             SavedWord.upsert(term: content.source, translation: translation,
-                             context: content.context, storyID: story.id, in: modelContext)
+                             context: content.context, storyID: story.id,
+                             pageIndex: pageIndex, paragraphIndex: selectedParagraph, in: modelContext)
         }
+    }
+
+    /// The reader paragraph holding the start of the selection, recorded with a saved word so the
+    /// Study List can link back to it.
+    var selectedParagraph: Int? {
+        guard let start = selection?.selection?.lowerBound else { return nil }
+        return page?.paragraphs.firstIndex { $0.contains(start) }
     }
 
     // MARK: - Sentence translation

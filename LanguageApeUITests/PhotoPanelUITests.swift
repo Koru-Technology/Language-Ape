@@ -7,8 +7,8 @@ final class PhotoPanelUITests: UITestCase {
     func testOriginalPhotoOpens() {
         launchApp()
         openStory(Stories.twoPages)
-        XCTAssertTrue(photoButton.waitForExistence(timeout: Self.timeout), "No photo button on a page with a photo")
-        photoButton.tap()
+        XCTAssertTrue(word("eerste").waitForExistence(timeout: Self.timeout))
+        chooseReaderOption("Original Photo")
 
         let image = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Original photo of page 1'")).firstMatch
         XCTAssertTrue(image.waitForExistence(timeout: Self.timeout), "Original photo not shown")
@@ -18,7 +18,7 @@ final class PhotoPanelUITests: UITestCase {
             // Wide screen: the photo sits beside the text, which stays readable and tappable.
             XCTAssertTrue(app.otherElements["originalPhotoPanel"].exists || image.exists)
             XCTAssertTrue(word("eerste").exists, "Text should stay visible beside the photo")
-            photoButton.tap()
+            chooseReaderOption("Hide Original Photo")
             XCTAssertTrue(waitForDisappearance(image), "Toggling the button should hide the panel")
         } else {
             // iPhone: a sheet with a Done button.
@@ -32,6 +32,9 @@ final class PhotoPanelUITests: UITestCase {
         launchApp()
         openStory(Stories.market)
         XCTAssertTrue(word("markt").waitForExistence(timeout: Self.timeout))
-        XCTAssertFalse(photoButton.exists)
+        openReaderOptions()
+        XCTAssertTrue(app.buttons["Edit Pages"].firstMatch.waitForExistence(timeout: Self.timeout))
+        XCTAssertFalse(photoButton.exists, "No Original Photo item for a page without a photo")
+        dismissMenu()
     }
 }

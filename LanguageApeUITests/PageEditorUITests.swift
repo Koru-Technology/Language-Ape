@@ -2,18 +2,9 @@ import XCTest
 
 /// Editing pages after import: fix OCR text, reorder and delete pages.
 final class PageEditorUITests: UITestCase {
-    private var editPagesButton: XCUIElement { app.buttons["Edit Pages"].firstMatch }
-
-    /// Open the page editor from the reader toolbar (it may sit in the overflow menu on iPhone).
+    /// Open the page editor from the reader's options menu.
     private func openPageEditor(file: StaticString = #filePath, line: UInt = #line) {
-        if !editPagesButton.waitForExistence(timeout: 3) {
-            let more = app.navigationBars.buttons.matching(
-                NSPredicate(format: "identifier == 'More' OR label == 'More'")).firstMatch
-            if more.exists { more.tap() }
-        }
-        XCTAssertTrue(editPagesButton.waitForExistence(timeout: Self.timeout), "No Edit Pages button",
-                      file: file, line: line)
-        editPagesButton.tap()
+        chooseReaderOption("Edit Pages", file: file, line: line)
         XCTAssertTrue(app.navigationBars["Edit Pages"].waitForExistence(timeout: Self.timeout),
                       "Page editor didn't open", file: file, line: line)
     }

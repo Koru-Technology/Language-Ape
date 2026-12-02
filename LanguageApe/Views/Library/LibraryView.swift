@@ -62,6 +62,9 @@ private struct StoryList: View {
                             }
                             .contextMenu {
                                 Button("Rename…", systemImage: "pencil") { beginRename(story) }
+                                Menu("Appearance", systemImage: "textformat.size") {
+                                    StoryAppearanceMenu(story: story)
+                                }
                                 Button("Delete", systemImage: "trash", role: .destructive) { delete(story) }
                             }
                             .swipeActions(edge: .trailing) {

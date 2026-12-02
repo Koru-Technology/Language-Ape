@@ -32,6 +32,9 @@ struct LanguageApeApp: App {
             CreditsView(showsDoneButton: false)
         }
         .windowResizability(.contentSize)
+        Settings {
+            SettingsView()
+        }
         #endif
     }
 

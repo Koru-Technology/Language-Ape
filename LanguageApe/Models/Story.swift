@@ -14,6 +14,10 @@ final class Story {
     /// screen when the reader last scrolled. Saved by `ReaderModel`.
     var lastPageIndex: Int = 0
     var lastParagraphIndex: Int = 0
+    /// This story's reading theme and font (`ReaderTheme` / `ReaderFont` raw values); nil uses the
+    /// global setting. See `ReaderAppearance.resolve`.
+    var themeOverride: String?
+    var fontOverride: String?
     @Relationship(deleteRule: .cascade, inverse: \StoryPage.story)
     var pages: [StoryPage] = []
 

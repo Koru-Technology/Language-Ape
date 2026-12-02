@@ -8,7 +8,7 @@ final class SavedWord {
     var term: String = ""
     var translation: String = ""
     /// Always "nl". Kept from when the app supported several languages, so existing libraries
-    /// don't need a migration; Saved Words only shows Dutch words.
+    /// don't need a migration; the Study List only shows Dutch words.
     var languageCode: String = Dutch.code
     var context: String = ""
     var storyID: UUID?
@@ -18,6 +18,11 @@ final class SavedWord {
     var lemma: String = ""
     /// The learner's own note about the word.
     var note: String = ""
+    /// Where the word was saved: an index into the story's `sortedPages`, and the reader's paragraph
+    /// on that page. Nil for words saved before locations were recorded; `SavedWordLocation` then
+    /// finds the context sentence instead.
+    var pageIndex: Int?
+    var paragraphIndex: Int?
 
     init(term: String, translation: String, context: String, storyID: UUID?) {
         self.key = SavedWord.makeKey(term: term)
@@ -51,6 +56,7 @@ final class SavedWord {
     /// Insert a new word, or update the existing one with the same key.
     @discardableResult
     static func upsert(term: String, translation: String, context: String, storyID: UUID?,
+                       pageIndex: Int? = nil, paragraphIndex: Int? = nil,
                        in modelContext: ModelContext) -> SavedWord {
         let key = makeKey(term: term)
         let descriptor = FetchDescriptor<SavedWord>(predicate: #Predicate { $0.key == key })
@@ -59,9 +65,15 @@ final class SavedWord {
             existing.context = context
             existing.storyID = storyID ?? existing.storyID
             existing.lemma = Lemmatizer.lemma(of: term, context: context)
+            if let pageIndex {
+                existing.pageIndex = pageIndex
+                existing.paragraphIndex = paragraphIndex
+            }
             return existing
         }
         let word = SavedWord(term: term, translation: translation, context: context, storyID: storyID)
+        word.pageIndex = pageIndex
+        word.paragraphIndex = paragraphIndex
         modelContext.insert(word)
         return word
     }

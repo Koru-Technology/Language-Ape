@@ -37,9 +37,19 @@ final class AppState {
 
     /// Set by `openStory(id:)`; `RootView` consumes it by switching to Library and pushing the story.
     var pendingStoryID: UUID?
+    /// Where to open the pending story (its page and paragraph); nil resumes the reading position.
+    var pendingStoryLocation: StoryLocation?
 
-    /// Ask the app shell to open a story from anywhere (e.g. Saved Words).
-    func openStory(id: UUID) { pendingStoryID = id }
+    /// The theme of the story open in the reader, if any. While set, it decides the window's
+    /// light/dark appearance (title bar included) instead of the global theme.
+    var activeReaderTheme: ReaderTheme?
+
+    /// Ask the app shell to open a story from anywhere (e.g. the Study List). With a location, the
+    /// reader opens on that page and paragraph; without one it resumes where the learner left off.
+    func openStory(id: UUID, at location: StoryLocation? = nil) {
+        pendingStoryLocation = location
+        pendingStoryID = id
+    }
 
     // MARK: Onboarding
 

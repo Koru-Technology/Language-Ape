@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Pure helpers behind the Saved Words screens: search matching and the source sentence with the
+/// Pure helpers behind the Study List screens: search matching and the source sentence with the
 /// saved term highlighted.
 nonisolated enum SavedWordDisplay {
     // MARK: - Search

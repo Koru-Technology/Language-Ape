@@ -10,6 +10,8 @@ import Synchronization
 nonisolated struct ReaderPage: Sendable {
     static let paragraphSeparator = "\n\n"
 
+    /// Identifies this tokenization, so word frames reported for an earlier page are never mixed in.
+    let id = UUID()
     let text: String
     let tokens: [Token]
     let paragraphs: [[Int]]
@@ -171,6 +173,7 @@ nonisolated struct SelectionModel: Sendable {
     /// Returns false and clears the selection when the tap isn't on a word.
     @discardableResult
     mutating func tap(at point: CGPoint, frames: [Int: CGRect]) -> Bool {
+        let frames = wordFrames(frames)
         dragAnchor = nil
         guard let index = Self.hitTest(point, frames: frames, maxHorizontalDistance: Self.tapTolerance) else {
             selection = nil
@@ -181,16 +184,24 @@ nonisolated struct SelectionModel: Sendable {
     }
 
     mutating func beginDrag(at point: CGPoint, frames: [Int: CGRect]) {
+        let frames = wordFrames(frames)
         let index = Self.hitTest(point, frames: frames) ?? Self.nearest(to: point, frames: frames)
         dragAnchor = index
         selection = index.map { $0...$0 }
     }
 
     mutating func updateDrag(to point: CGPoint, frames: [Int: CGRect]) {
+        let frames = wordFrames(frames)
         guard let anchor = dragAnchor,
               let current = Self.hitTest(point, frames: frames) ?? Self.nearest(to: point, frames: frames)
         else { return }
         selection = min(anchor, current)...max(anchor, current)
+    }
+
+    /// Only frames of word tokens on this page: a stray frame for a space or for an index past the
+    /// end can never become the selection.
+    private func wordFrames(_ frames: [Int: CGRect]) -> [Int: CGRect] {
+        frames.filter { page.tokens.indices.contains($0.key) && page.tokens[$0.key].isWord }
     }
 
     mutating func endDrag() {

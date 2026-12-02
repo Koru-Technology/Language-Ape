@@ -82,6 +82,7 @@ Simulator, for every push to `main` and every pull request. CI has no signing te
   | `UITEST_TRANSLATION` | `ok`, `notInstalled`, `error` | `ok` |
   | `UITEST_SEED` | `samples` (the Dutch sample stories plus a two-page story whose first page has a placeholder photo), `empty` | `samples` |
   | `UITEST_ONBOARDING` | `skip` (tips already seen), `show` (first-run tips appear) | `skip` |
+  | `UITEST_REVEAL` | `immediate` (translation shows on tap), `hidden` (star and book button until the book is tapped) | `immediate` |
 
   Data is in memory, settings go to a throwaway defaults suite, and animations are off on iOS.
 - **Accessibility hooks.** The popover is `translationPopover`, the translated text is

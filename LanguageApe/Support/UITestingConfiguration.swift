@@ -14,6 +14,8 @@ import UIKit
 /// - `UITEST_SEED`: `samples` (default: the Dutch sample stories plus a two-page story whose first
 ///   page has a placeholder photo) or `empty`.
 /// - `UITEST_ONBOARDING`: `skip` (default, marks the first-run tips as seen) or `show`.
+/// - `UITEST_REVEAL`: `immediate` (default, the popover shows the translation right away) or `hidden`
+///   (star and book button only until the book is tapped).
 ///
 /// Data is in memory and settings live in a throwaway defaults suite, so the user's library on a
 /// real device is never touched. Compiled into Debug builds only.
@@ -27,6 +29,7 @@ struct UITestingConfiguration {
     var translation: Translation
     var seedSamples: Bool
     var showOnboarding = false
+    var revealMode: PopoverRevealMode = .immediate
 
     static var current: UITestingConfiguration? {
         let process = ProcessInfo.processInfo
@@ -41,7 +44,8 @@ struct UITestingConfiguration {
             packs: packs,
             translation: env["UITEST_TRANSLATION"].flatMap(Translation.init) ?? .ok,
             seedSamples: env["UITEST_SEED"] != "empty",
-            showOnboarding: env["UITEST_ONBOARDING"] == "show")
+            showOnboarding: env["UITEST_ONBOARDING"] == "show",
+            revealMode: env["UITEST_REVEAL"].flatMap(PopoverRevealMode.init(rawValue:)) ?? .immediate)
     }
 
     func makeAppState() -> AppState {
@@ -98,6 +102,11 @@ struct UITestingConfiguration {
     }
 
     func applyGlobalSettings() {
+        // Appearance settings live in standard defaults (@AppStorage); start every UI test from the defaults.
+        for key in [ReaderAppearance.Key.theme, ReaderAppearance.Key.font] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        UserDefaults.standard.set(revealMode.rawValue, forKey: PopoverRevealMode.key)
         #if os(iOS)
         UIView.setAnimationsEnabled(false)
         #endif

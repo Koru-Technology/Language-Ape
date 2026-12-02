@@ -150,19 +150,3 @@ private struct PageTextEditor: View {
         }
     }
 }
-
-/// Self-contained reader toolbar button that presents `PageEditorView`.
-struct EditPagesButton: View {
-    let story: Story
-    @State private var isPresented = false
-
-    var body: some View {
-        Button { isPresented = true } label: {
-            Label("Edit Pages", systemImage: "doc.text.magnifyingglass")
-        }
-        .disabled(story.pages.isEmpty)
-        .sheet(isPresented: $isPresented) {
-            PageEditorView(story: story)
-        }
-    }
-}

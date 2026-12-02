@@ -62,9 +62,14 @@ final class PopoverActionsUITests: UITestCase {
         openMarkt()
         sentenceButton.tap()
         XCTAssertTrue(sentenceText.waitForExistence(timeout: Self.timeout))
-        // A word in the second paragraph, clear of the expanded popover.
-        tapWord("koffie")
-        assertTranslation("EN(koffie)")
+        // A word in the second paragraph that the expanded popover doesn't cover.
+        let covered = popover.frame
+        let candidates = ["koffie", "plein", "melk", "mensen", "kijken", "café", "warme"]
+        guard let target = candidates.first(where: { word($0).exists && !word($0).frame.intersects(covered) }) else {
+            return XCTFail("The popover covers every candidate word")
+        }
+        tapWord(target)
+        assertTranslation("EN(\(target))")
         XCTAssertTrue(waitForDisappearance(sentenceText))
     }
 

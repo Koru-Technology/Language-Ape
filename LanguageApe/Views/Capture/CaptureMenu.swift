@@ -3,77 +3,35 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Self-contained "+" toolbar control: presents scanner (iOS) / photo picker / file importer,
-/// runs OCR, shows `ImportReviewView`, and saves. With `appendingTo`, pages are added to that story
-/// instead of creating a new one.
-struct CaptureMenu: View {
-    var appendingTo: Story? = nil
+/// The import flow behind "New Story" and "Add Page": scanner (iOS), photo picker, file importer,
+/// OCR, `ImportReviewView`, saving. The presentation state lives here, attached with
+/// `.captureImporter(_:)` to a view that stays on screen, so the actions can also be offered from
+/// inside another menu (the reader's options menu) whose content disappears when it closes.
+@Observable
+final class CaptureController {
+    let appendingTo: Story?
 
-    @State private var showPhotoPicker = false
-    @State private var photoSelection: [PhotosPickerItem] = []
-    @State private var showFileImporter = false
-    @State private var showScanner = false
-    @State private var isLoading = false
-    @State private var request: ImportRequest?
-    @State private var errorMessage: String?
+    var showPhotoPicker = false
+    var photoSelection: [PhotosPickerItem] = []
+    var showFileImporter = false
+    var showScanner = false
+    var isLoading = false
+    var request: ImportRequest?
+    var errorMessage: String?
 
-    var body: some View {
-        Menu {
-            #if os(iOS)
-            if DocumentScanner.isSupported {
-                Button("Scan Pages", systemImage: "doc.viewfinder") { showScanner = true }
-            }
-            #endif
-            Button("Choose Photos", systemImage: "photo.on.rectangle") { showPhotoPicker = true }
-            #if os(macOS)
-            Button("Import Images…", systemImage: "folder") { showFileImporter = true }
-            #endif
-        } label: {
-            if isLoading {
-                ProgressView().controlSize(.small)
-            } else {
-                Label(appendingTo == nil ? "New Story" : "Add Page", systemImage: "plus")
-            }
-        }
-        .disabled(isLoading)
-        .focusedSceneValue(appendingTo == nil ? \.newStoryImport : \.addPageImport,
-                           isLoading ? nil : ImportAction(run: openDefaultImporter))
-        .photosPicker(isPresented: $showPhotoPicker, selection: $photoSelection,
-                      maxSelectionCount: 20, selectionBehavior: .ordered, matching: .images)
-        .onChange(of: photoSelection) { _, items in
-            guard !items.isEmpty else { return }
-            photoSelection = []
-            Task { await importPhotos(items) }
-        }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image],
-                      allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): Task { await importFiles(urls) }
-            case .failure(let error): errorMessage = error.localizedDescription
-            }
-        }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $showScanner) {
-            DocumentScanner(
-                onFinish: { pages in
-                    showScanner = false
-                    Task { await startReview(with: pages) }
-                },
-                onCancel: { showScanner = false })
-            .ignoresSafeArea()
-        }
-        #endif
-        .importReviewSheet($request)
-        .alert("Couldn't import", isPresented: Binding(
-            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK") { errorMessage = nil }
-        } message: {
-            Text(errorMessage ?? "")
-        }
+    init(appendingTo: Story? = nil) {
+        self.appendingTo = appendingTo
     }
 
+    /// "New Story" or "Add Page".
+    var title: String { appendingTo == nil ? "New Story" : "Add Page" }
+
+    func scanPages() { showScanner = true }
+    func choosePhotos() { showPhotoPicker = true }
+    func importImages() { showFileImporter = true }
+
     /// The menu-bar import: a file picker on Mac, the photo library elsewhere.
-    private func openDefaultImporter() {
+    func openDefaultImporter() {
         #if os(macOS)
         showFileImporter = true
         #else
@@ -81,7 +39,7 @@ struct CaptureMenu: View {
         #endif
     }
 
-    private func importPhotos(_ items: [PhotosPickerItem]) async {
+    func importPhotos(_ items: [PhotosPickerItem]) async {
         isLoading = true
         var raw: [Data] = []
         for item in items {
@@ -90,7 +48,7 @@ struct CaptureMenu: View {
         await startReview(with: raw)
     }
 
-    private func importFiles(_ urls: [URL]) async {
+    func importFiles(_ urls: [URL]) async {
         isLoading = true
         let raw = urls.compactMap { url -> Data? in
             let scoped = url.startAccessingSecurityScopedResource()
@@ -100,7 +58,7 @@ struct CaptureMenu: View {
         await startReview(with: raw)
     }
 
-    private func startReview(with raw: [Data]) async {
+    func startReview(with raw: [Data]) async {
         isLoading = true
         defer { isLoading = false }
         guard !raw.isEmpty else { return }
@@ -110,6 +68,97 @@ struct CaptureMenu: View {
             return
         }
         request = ImportRequest(images: pages, appendingTo: appendingTo)
+    }
+}
+
+/// The import choices as menu items (Scan Pages, Choose Photos, Import Images…).
+struct CaptureMenuItems: View {
+    let controller: CaptureController
+
+    var body: some View {
+        #if os(iOS)
+        if DocumentScanner.isSupported {
+            Button("Scan Pages", systemImage: "doc.viewfinder") { controller.scanPages() }
+        }
+        #endif
+        Button("Choose Photos", systemImage: "photo.on.rectangle") { controller.choosePhotos() }
+        #if os(macOS)
+        Button("Import Images…", systemImage: "folder") { controller.importImages() }
+        #endif
+    }
+}
+
+/// Self-contained "+" toolbar control (the library's New Story). With `appendingTo`, pages are
+/// added to that story instead.
+struct CaptureMenu: View {
+    @State private var controller: CaptureController
+
+    init(appendingTo: Story? = nil) {
+        _controller = State(initialValue: CaptureController(appendingTo: appendingTo))
+    }
+
+    var body: some View {
+        Menu {
+            CaptureMenuItems(controller: controller)
+        } label: {
+            if controller.isLoading {
+                ProgressView().controlSize(.small)
+            } else {
+                Label(controller.title, systemImage: "plus")
+            }
+        }
+        .disabled(controller.isLoading)
+        .captureImporter(controller)
+    }
+}
+
+extension View {
+    /// Attach the import flow's pickers, scanner, review sheet and error alert for `controller`,
+    /// and publish its menu-bar action (⌘N for a new story, ⇧⌘N for a page).
+    func captureImporter(_ controller: CaptureController) -> some View {
+        modifier(CaptureImporterModifier(controller: controller))
+    }
+}
+
+private struct CaptureImporterModifier: ViewModifier {
+    @Bindable var controller: CaptureController
+
+    func body(content: Content) -> some View {
+        content
+            .focusedSceneValue(controller.appendingTo == nil ? \.newStoryImport : \.addPageImport,
+                               controller.isLoading ? nil : ImportAction(run: controller.openDefaultImporter))
+            .photosPicker(isPresented: $controller.showPhotoPicker, selection: $controller.photoSelection,
+                          maxSelectionCount: 20, selectionBehavior: .ordered, matching: .images)
+            .onChange(of: controller.photoSelection) { _, items in
+                guard !items.isEmpty else { return }
+                controller.photoSelection = []
+                Task { await controller.importPhotos(items) }
+            }
+            .fileImporter(isPresented: $controller.showFileImporter, allowedContentTypes: [.image],
+                          allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls): Task { await controller.importFiles(urls) }
+                case .failure(let error): controller.errorMessage = error.localizedDescription
+                }
+            }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $controller.showScanner) {
+                DocumentScanner(
+                    onFinish: { pages in
+                        controller.showScanner = false
+                        Task { await controller.startReview(with: pages) }
+                    },
+                    onCancel: { controller.showScanner = false })
+                .ignoresSafeArea()
+            }
+            #endif
+            .importReviewSheet($controller.request)
+            .alert("Couldn't import", isPresented: Binding(
+                get: { controller.errorMessage != nil }, set: { if !$0 { controller.errorMessage = nil } })) {
+                Button("OK") { controller.errorMessage = nil }
+            } message: {
+                Text(controller.errorMessage ?? "")
+            }
     }
 }
 

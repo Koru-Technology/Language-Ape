@@ -29,7 +29,7 @@ final class ReaderUITests: UITestCase {
         XCTAssertTrue(unsaveButton.waitForExistence(timeout: Self.timeout))
         XCTAssertEqual(word("markt").value as? String, "Saved")
 
-        openSidebarItem("Saved Words")
+        openSidebarItem("Study List")
         XCTAssertTrue(app.staticTexts["markt"].waitForExistence(timeout: Self.timeout))
         XCTAssertTrue(app.staticTexts["EN(markt)"].exists)
 
@@ -86,14 +86,14 @@ final class ReaderUITests: UITestCase {
     func testTapOnBlankSpaceBetweenParagraphsClosesPopover() {
         launchApp()
         openStory(Stories.market)
-        // "sinaasappel" ends the first paragraph, so its popover sits above it and the gap between
-        // the paragraphs stays clear.
         tapWord("sinaasappel")
         let lastOfFirst = word("sinaasappel"), firstOfSecond = word("Na")
         XCTAssertTrue(firstOfSecond.exists)
         let gapY = (lastOfFirst.frame.maxY + firstOfSecond.frame.minY) / 2
+        // Tap the gap in the page's left margin: the popover may extend over the gap's middle, but
+        // it never reaches into the margin.
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.midX, dy: gapY))
+            .withOffset(CGVector(dx: 10, dy: gapY))
             .tap()
         XCTAssertTrue(waitForDisappearance(popover), "Tapping blank space should close the popover")
         XCTAssertFalse(word("sinaasappel").isSelected)
