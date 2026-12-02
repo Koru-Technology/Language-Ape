@@ -43,11 +43,46 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
         "TEST_HOST[sdk=macosx*]": $(BUILT_PRODUCTS_DIR)/LanguageApe.app/Contents/MacOS/LanguageApe
         "TEST_HOST[sdk=iphone*]": $(BUILT_PRODUCTS_DIR)/LanguageApe.app/LanguageApe
+  LanguageApeIntegrationTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: LanguageApeIntegrationTests
+    dependencies:
+      - target: LanguageApe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: technology.koru.languageape.integrationtests
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: $(TEST_HOST)
+        "TEST_HOST[sdk=macosx*]": $(BUILT_PRODUCTS_DIR)/LanguageApe.app/Contents/MacOS/LanguageApe
+        "TEST_HOST[sdk=iphone*]": $(BUILT_PRODUCTS_DIR)/LanguageApe.app/LanguageApe
+  LanguageApeUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: LanguageApeUITests
+    dependencies:
+      - target: LanguageApe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: technology.koru.languageape.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        # XCTestCase subclasses can't be MainActor-isolated by default; mark tests @MainActor instead.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        TEST_TARGET_NAME: LanguageApe
 schemes:
   LanguageApe:
     build:
       targets:
         LanguageApe: all
         LanguageApeTests: [test]
+        LanguageApeIntegrationTests: [test]
+        LanguageApeUITests: [test]
     test:
-      targets: [LanguageApeTests]
+      gatherCoverageData: true
+      coverageTargets: [LanguageApe]
+      targets:
+        - LanguageApeTests
+        - LanguageApeIntegrationTests
+        - LanguageApeUITests

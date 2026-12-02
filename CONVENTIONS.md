@@ -14,9 +14,20 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 - `AppState` (`@Observable`, injected with `.environment(appState)`, read with
   `@Environment(AppState.self)`) is the only app-wide state: `language`, `needsLanguageChoice`,
   `status(of:)`, `isCurrentLanguageInstalled`, `nativeLanguage`, `refreshStatuses()`, `openStory(id:)`.
-- Persistence: SwiftData models `Story`, `StoryPage`, `SavedWord` only. Use `@Query` in views and
+- `AppState` takes its dependencies in `init` (UserDefaults, pack status provider, translator factory).
+  Don't reach for `UserDefaults.standard` or `LanguageAvailability` elsewhere.
+- Persistence: SwiftData models `Story`, `StoryPage`, `SavedWord` only, registered in
+  `ModelContainer.languageApeSchema` (add new models there). Use `@Query` in views and
   `@Environment(\.modelContext)` for writes. Filter by `languageCode == appState.language.code`.
-- Save words only through `SavedWord.upsert(...)`. Add pages only through `Story.appendPage(...)`.
+- Save words only through `SavedWord.upsert(...)` (it also stores the word's dictionary form). Add pages only
+  through `Story.appendPage(...)`; reorder, delete and edit them only through `Story.movePages(fromOffsets:toOffset:)`,
+  `Story.deletePage(_:)` and `Story.updateText(of:to:)`, which keep page indexes 0…n-1.
+- New model properties always have a default value and nothing new is `@Attribute(.unique)`, so the models
+  stay compatible with iCloud sync.
+- Reading position: `Story.lastPageIndex` / `lastParagraphIndex`, maintained by `ReaderModel`
+  (`topParagraph`). `Story.continueReading(in:)` picks the story for the library's Continue Reading section.
+- Onboarding: `AppState.hasSeenOnboarding`, `shouldShowOnboarding`, `showTips()`, `finishOnboarding()`.
+  Copy lives in `OnboardingStep`.
 
 ## Services (don't duplicate their logic in views)
 - `Tokenizer.tokenize(_:language:)` and `Tokenizer.sentence(containing:in:)`.
@@ -24,8 +35,19 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
   `recognizePage(imageData:language:)` also returns the detected heading.
 - `PageCleaner` removes printed-page clutter (title heading, page numbers, running headers) from the
   edges of a page. It runs on import and again in the reader, and it never touches body paragraphs.
-- `TranslationService(source:target:)`, one per reader. `translate(_:) -> Result<String, Failure>`.
+- Translation goes through the `Translator` protocol. `TranslationService` is the real one; get one per
+  reader from `appState.makeTranslator(for:)`, never by constructing it in a view, so tests and UI-testing
+  mode can substitute `FakeTranslator`. `translate(_:) -> Result<String, TranslationFailure>`.
   On `.notInstalled`, present `InstallLanguageSheet(language:)`.
+- Saved-word matching: `ReaderPage.tokenIndices(matching: [SavedTerm])`, built from `SavedWord.savedTerm`.
+  Dictionary forms come only from `Lemmatizer` (NLTagger lemmas for Spanish; `DutchStemmer` for Dutch,
+  because Apple returns no Dutch lemmas; exact spelling for Japanese). Search and the highlighted source
+  sentence go through `SavedWordDisplay`.
+- Speech goes through the `Speaker` protocol (`SpeechService.shared`; `VoiceSelection.best(for:among:)`
+  picks the voice). Dictionary look-up goes through `DictionaryLookup` (`hasDefinition(for:)`, then
+  `present(_:)` on iOS or `open(_:)` on macOS).
+- `PageImport.clean(_:isFirstPageOfNewStory:storyTitle:usesSpaces:)` holds the import rules (title
+  suggestion, what's removed); `ImportReviewView` only calls it.
 
 ## Navigation
 - `RootView` owns the `NavigationStack` and `.navigationDestination(for: Story.self)`. Open a story with
@@ -45,7 +67,18 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 - With MainActor default isolation, `LayoutValueKey` types and static constants used inside
   `onGeometryChange` or layout closures must be `nonisolated`.
 
+## Views stay thin
+- The reader: `ReaderModel` owns selection, translation (`translateSelection()`, `translateSentence()`),
+  speech, saving and reading position. Code (keyboard, VoiceOver) selects with `selectTokens(_:)`, which uses
+  `SelectionModel.select(_:)`. VoiceOver and layout rules live in `ReaderAccessibility` and `ReaderLayout`;
+  `PagePhotoView` shows a page photo anywhere.
+- Menu-bar commands are in `LanguageApeCommands`; imports reach the focused `CaptureMenu` through the
+  `\.newStoryImport` / `\.addPageImport` focused values.
+- Behavior lives in plain types and views forward to them: `ReaderModel` for the reader,
+  `SelectionModel`/`ReaderPage` for selection, `PageImport`/`PageCleaner` for import. A new feature's
+  logic goes in a testable type first, with tests, then gets a view.
+
 ## Tests
-- Swift Testing (`import Testing`, `@testable import LanguageApe`). Keep selection, tokenizing and OCR
-  assembly logic in pure types so they can be unit-tested.
-- `xcodebuild test -scheme LanguageApe -destination 'platform=macOS'`
+See [TESTING.md](TESTING.md). In short: every change runs `scripts/test`; logic gets unit tests in
+`LanguageApeTests`; anything touching Vision, Translation or the full import path gets an integration
+test; user-visible flows get a UI test. A bug fix starts with a failing test.

@@ -2,9 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// Paged reader with tap / drag-to-select translation, saving words, and "Add page" (`CaptureMenu(appendingTo:)`).
+/// Behavior lives in `ReaderModel`; this view lays out the page, forwards gestures and renders state.
 struct ReaderView: View {
-    let story: Story
-
     /// Named coordinate space shared by token frames and gesture locations.
     nonisolated static let coordinateSpace = "readerPage"
     static let defaultFontSize: Double = 22
@@ -13,81 +12,69 @@ struct ReaderView: View {
     @Query private var savedWords: [SavedWord]
     @AppStorage("readerFontSize") private var fontSize: Double = ReaderView.defaultFontSize
 
-    @State private var pageIndex = 0
-    @State private var page: ReaderPage?
-    @State private var selection: SelectionModel?
-    @State private var frames = FrameStore()
-    @State private var underlined: Set<Int> = []
-    @State private var card: TranslationCardContent?
-    @State private var translationTask: Task<Void, Never>?
-    @State private var translator: TranslationService
-    @State private var showInstallSheet = false
+    @State private var model: ReaderModel
     @State private var showOriginal = false
+    /// On wide layouts, the original photo shows in a panel beside the text instead of a sheet.
+    @AppStorage("readerShowsPhotoPanel") private var showsPhotoPanel = false
     /// Top of the visible scroll area, in the page's coordinate space (for tooltip placement).
     @State private var visibleTop: CGFloat = 0
 
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AppStorage(ReaderAccessibility.paragraphModeKey) private var forceParagraphAccessibility = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
     private static let pagePadding: CGFloat = 24
 
-    init(story: Story) {
-        self.story = story
+    init(story: Story, translator: any Translator) {
         let code = story.languageCode
         _savedWords = Query(filter: #Predicate<SavedWord> { $0.languageCode == code })
-        _translator = State(initialValue: TranslationService(
-            source: story.language, target: StudyLanguage.nativeLanguage))
+        _model = State(initialValue: ReaderModel(story: story, translator: translator))
     }
 
-    private var pages: [StoryPage] { story.sortedPages }
-
-    private var currentPage: StoryPage? {
-        pages.indices.contains(pageIndex) ? pages[pageIndex] : nil
-    }
+    private var story: Story { model.story }
+    private var pages: [StoryPage] { model.pages }
+    private var currentPage: StoryPage? { model.currentPage }
 
     private var font: Font { .system(size: fontSize, design: .serif) }
 
     private var savedKeys: Set<String> { Set(savedWords.map(\.key)) }
 
     var body: some View {
-        Group {
-            if let page {
-                ScrollView {
-                    pageContent(page)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, Self.pagePadding)
-                        .frame(maxWidth: 720)
-                        .frame(maxWidth: .infinity)
-                }
-                .scrollDisabled(selection?.isDragging == true)
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.contentOffset.y + geometry.contentInsets.top
-                } action: { _, top in
-                    visibleTop = top - Self.pagePadding
-                }
-            } else if pages.isEmpty {
-                ContentUnavailableView("No Pages Yet", systemImage: "doc.text",
-                                       description: Text("Add a page to start reading."))
-            } else {
-                ProgressView()
+        HStack(spacing: 0) {
+            readerContent
+            if showsPhotoSidePanel, let data = currentPage?.imageData {
+                Divider()
+                PagePhotoView(imageData: data, pageNumber: model.pageIndex + 1)
+                    .containerRelativeFrame(.horizontal) { width, _ in width * 0.42 }
+                    .background(.background.secondary)
+                    .accessibilityIdentifier("originalPhotoPanel")
             }
         }
+        .background { keyboardCommands }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .navigationTitle(story.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar { toolbarContent }
-        .onAppear { story.lastOpenedAt = .now }
-        .onChange(of: pageKey, initial: true) { rebuildPage() }
-        .onChange(of: savedWords.map(\.term)) { recomputeUnderlines() }
-        .onChange(of: pages.count) { old, new in
-            // Jump to a newly added page.
-            if new > old { pageIndex = new - 1 }
+        .onAppear { model.didAppear() }
+        .onChange(of: pageKey, initial: true) { model.rebuildPage() }
+        .onChange(of: savedWords.map(\.savedTerm), initial: true) { _, terms in model.updateSavedTerms(terms) }
+        .onChange(of: pages.count) { old, new in model.pageCountChanged(from: old, to: new) }
+        .onChange(of: fontSize) { model.closeCard() }
+        .onChange(of: model.card?.translation) { _, translation in
+            // VoiceOver users don't see the popover appear; read the translation out.
+            if voiceOverEnabled, let translation {
+                AccessibilityNotification.Announcement(translation).post()
+            }
         }
-        .onChange(of: fontSize) { closeCard() }
-        .onDisappear { translationTask?.cancel() }
+        .onDisappear { model.closeCard() }
         #if os(macOS)
-        .onExitCommand { closeCard() }
+        .onExitCommand { model.closeCard() }
         #endif
-        .sheet(isPresented: $showInstallSheet) {
+        .sheet(isPresented: $model.showInstallSheet) {
             InstallLanguageSheet(language: story.language)
         }
         .sheet(isPresented: $showOriginal) { originalPhotoSheet }
@@ -95,129 +82,164 @@ struct ReaderView: View {
 
     // MARK: - Page content and gestures
 
-    private func pageContent(_ page: ReaderPage) -> some View {
-        VStack(alignment: .leading, spacing: fontSize * 0.9) {
-            ForEach(page.paragraphs.indices, id: \.self) { index in
-                ParagraphView(page: page,
-                              tokenIndices: page.paragraphs[index],
-                              selection: selection?.selection,
-                              underlined: underlined,
-                              font: font,
-                              lineSpacing: fontSize * 0.45,
-                              frames: frames)
+    @ViewBuilder
+    private var readerContent: some View {
+        if let page = model.page {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    pageContent(page)
+                        .frame(maxWidth: 720)
+                        .frame(maxWidth: .infinity)
+                }
+                // Reports the paragraph at the top as the user scrolls (saved as the reading position).
+                .scrollPosition(id: $model.topParagraph, anchor: .top)
+                .scrollDisabled(model.selection?.isDragging == true)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top
+                } action: { _, top in
+                    visibleTop = top
+                }
+                // A scroll view ignores the position's initial value, so restore it explicitly.
+                .onAppear {
+                    if let paragraph = model.topParagraph { proxy.scrollTo(paragraph, anchor: .top) }
+                }
             }
+            // A new scroll view per page, so another page starts at the top.
+            .id(model.pageIndex)
+        } else if pages.isEmpty {
+            ContentUnavailableView("No Pages Yet", systemImage: "doc.text",
+                                   description: Text("Add a page to start reading."))
+        } else {
+            ProgressView()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pageContent(_ page: ReaderPage) -> some View {
+        // The clear spacer makes the page at least as tall as the visible area, so taps below a
+        // short page land on it and close the popover. Padding is inside the tappable area and the
+        // coordinate space too, so taps in the margins reach the tap handler.
+        ZStack(alignment: .topLeading) {
+            Color.clear.containerRelativeFrame(.vertical)
+            paragraphs(page)
+                .padding(.horizontal, 20)
+                .padding(.vertical, Self.pagePadding)
+        }
         .contentShape(Rectangle())
         .coordinateSpace(.named(Self.coordinateSpace))
         .onTapGesture(coordinateSpace: .named(Self.coordinateSpace)) { location in
-            handleTap(at: location)
+            model.tap(at: location)
         }
         #if os(iOS)
         .gesture(
             LongPressDragRecognizer(coordinateSpace: .named(Self.coordinateSpace),
-                                    onChanged: handleDragChanged(start:location:),
-                                    onEnded: handleDragEnded)
+                                    onChanged: model.dragChanged(start:location:),
+                                    onEnded: model.dragEnded)
         )
         #else
         .gesture(
             DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.coordinateSpace))
-                .onChanged { handleDragChanged(start: $0.startLocation, location: $0.location) }
-                .onEnded { _ in handleDragEnded() }
+                .onChanged { model.dragChanged(start: $0.startLocation, location: $0.location) }
+                .onEnded { _ in model.dragEnded() }
         )
         #endif
         // Outside the gestures, so taps on the popover don't reach the page's tap handler.
         .overlay(alignment: .topLeading) { popover }
     }
 
-    /// Union of the selected words' frames, in the page coordinate space.
-    private var selectionRect: CGRect? {
-        guard let range = selection?.selection else { return nil }
-        return range.compactMap { frames.frames[$0] }.reduce(nil) { $0?.union($1) ?? $1 }
+    private func paragraphs(_ page: ReaderPage) -> some View {
+        VStack(alignment: .leading, spacing: fontSize * 0.9) {
+            ForEach(page.paragraphs.indices, id: \.self) { index in
+                ParagraphView(page: page,
+                              tokenIndices: page.paragraphs[index],
+                              selection: model.selection?.selection,
+                              underlined: model.highlighted,
+                              font: font,
+                              lineSpacing: fontSize * 0.45,
+                              frames: model.frames,
+                              accessibility: paragraphAccessibility(page, paragraph: index))
+                    .id(index)
+            }
+        }
+        .scrollTargetLayout()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
     private var popover: some View {
-        if let card, let anchor = selectionRect {
+        if let card = model.card, let anchor = model.selectionRect {
             TooltipPlacement(anchor: anchor, visibleTop: visibleTop) {
                 TranslationPopover(content: card,
-                                   isSaved: savedKeys.contains(SavedWord.makeKey(term: card.source, language: story.language)),
-                                   onToggleSave: { toggleSave(card) },
-                                   onRetry: translateSelection)
+                                   isSaved: model.isSaved(card, savedKeys: savedKeys),
+                                   onToggleSave: { model.toggleSave(card, in: modelContext) },
+                                   onRetry: model.translateSelection,
+                                   onSpeak: model.speakSelection,
+                                   onSpeakSentence: model.speakSentence,
+                                   onToggleSentence: model.toggleSentenceTranslation,
+                                   onStopSpeaking: model.stopSpeaking)
             }
             .transition(.opacity)
         }
     }
 
-    private func handleTap(at location: CGPoint) {
-        guard var model = selection else { return }
-        if model.tap(at: location, frames: frames.frames) {
-            selection = model
-            translateSelection()
+    // MARK: - Accessibility and keyboard
+
+    private var usesParagraphAccessibility: Bool { voiceOverEnabled || forceParagraphAccessibility }
+
+    private func paragraphAccessibility(_ page: ReaderPage, paragraph index: Int) -> ParagraphAccessibility? {
+        guard usesParagraphAccessibility else { return nil }
+        let tokens = page.paragraphs[index]
+        let words = tokens.filter { page.tokens[$0].isWord }
+        let selection = model.selection?.selection
+        return ParagraphAccessibility(
+            value: ReaderAccessibility.value(selection: selection, tokenIndices: tokens,
+                                             source: model.card?.source, translation: model.card?.translation),
+            step: { model.moveSelection(by: $0, within: words) },
+            translateSentence: {
+                let sentences = ReaderAccessibility.sentences(of: page, tokenIndices: tokens)
+                let current = selection.flatMap { range in words.contains(range.lowerBound) ? range : nil }
+                if let sentence = ReaderAccessibility.sentence(containing: current, in: sentences) {
+                    model.selectTokens(sentence)
+                }
+            },
+            translateParagraph: {
+                if let first = words.first, let last = words.last { model.selectTokens(first...last) }
+            })
+    }
+
+    /// ⌥← / ⌥→ select the previous / next word (Mac, and iPad with a keyboard).
+    private var keyboardCommands: some View {
+        ZStack {
+            Button("Previous Word") { model.moveSelection(by: -1) }
+                .keyboardShortcut(.leftArrow, modifiers: .option)
+            Button("Next Word") { model.moveSelection(by: 1) }
+                .keyboardShortcut(.rightArrow, modifiers: .option)
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+        .disabled(model.page == nil)
+    }
+
+    // MARK: - Photo
+
+    private var isWideLayout: Bool {
+        #if os(macOS)
+        true
+        #else
+        horizontalSizeClass == .regular
+        #endif
+    }
+
+    private var showsPhotoSidePanel: Bool {
+        ReaderLayout.showsPhotoPanel(isWide: isWideLayout, hasPhoto: currentPage?.imageData != nil,
+                                     panelEnabled: showsPhotoPanel)
+    }
+
+    private func showOriginalPhoto() {
+        if isWideLayout {
+            withAnimation(.snappy) { showsPhotoPanel.toggle() }
         } else {
-            closeCard()
-        }
-    }
-
-    private func handleDragChanged(start: CGPoint, location: CGPoint) {
-        guard var model = selection else { return }
-        if !model.isDragging {
-            translationTask?.cancel()
-            model.beginDrag(at: start, frames: frames.frames)
-        }
-        model.updateDrag(to: location, frames: frames.frames)
-        selection = model
-        if let text = model.selectedText {
-            card = TranslationCardContent(source: text, context: model.context ?? "", phase: .selecting)
-        }
-    }
-
-    private func handleDragEnded() {
-        guard var model = selection, model.isDragging else { return }
-        model.endDrag()
-        selection = model
-        translateSelection()
-    }
-
-    // MARK: - Translation
-
-    private func translateSelection() {
-        guard let model = selection, let text = model.selectedText else { return }
-        translationTask?.cancel()
-
-        if let cached = translator.cachedTranslation(of: text) {
-            card = TranslationCardContent(source: text, context: model.context ?? "", phase: .translated(cached))
-            return
-        }
-        card = TranslationCardContent(source: text, context: model.context ?? "", phase: .loading)
-        translationTask = Task {
-            let result = await translator.translate(text)
-            guard !Task.isCancelled, card?.source == text else { return }
-            switch result {
-            case .success(let translation):
-                card?.phase = .translated(translation)
-            case .failure(.notInstalled):
-                card?.phase = .failed("\(story.language.displayName) isn't downloaded.")
-                showInstallSheet = true
-            case .failure(.other(let message)):
-                card?.phase = .failed(message)
-            }
-        }
-    }
-
-    private func closeCard() {
-        translationTask?.cancel()
-        card = nil
-        selection?.clear()
-    }
-
-    private func toggleSave(_ content: TranslationCardContent) {
-        let key = SavedWord.makeKey(term: content.source, language: story.language)
-        if let existing = savedWords.first(where: { $0.key == key }) {
-            modelContext.delete(existing)
-        } else if let translation = content.translation {
-            SavedWord.upsert(term: content.source, translation: translation, language: story.language,
-                             context: content.context, storyID: story.id, in: modelContext)
+            showOriginal = true
         }
     }
 
@@ -229,31 +251,7 @@ struct ReaderView: View {
     }
 
     private var pageKey: PageKey {
-        PageKey(index: pageIndex, text: currentPage?.text ?? "")
-    }
-
-    private func rebuildPage() {
-        if !pages.isEmpty, !pages.indices.contains(pageIndex) {
-            pageIndex = pages.count - 1
-            return   // onChange(of: pageKey) runs again with the clamped index
-        }
-        translationTask?.cancel()
-        card = nil
-        frames.frames = [:]
-        if let currentPage {
-            let paragraphs = PageCleaner.clean(currentPage.paragraphs, title: story.title)
-            let newPage = ReaderPage(paragraphs: paragraphs, language: story.language)
-            page = newPage
-            selection = SelectionModel(page: newPage)
-        } else {
-            page = nil
-            selection = nil
-        }
-        recomputeUnderlines()
-    }
-
-    private func recomputeUnderlines() {
-        underlined = page?.tokenIndices(matching: savedWords.map(\.term)) ?? []
+        PageKey(index: model.pageIndex, text: currentPage?.text ?? "")
     }
 
     // MARK: - Chrome
@@ -269,23 +267,23 @@ struct ReaderView: View {
 
     private var pageNavigation: some View {
         HStack {
-            Button { pageIndex -= 1 } label: {
+            Button { model.goBack() } label: {
                 Label("Previous Page", systemImage: "chevron.left")
             }
-            .disabled(pageIndex == 0)
+            .disabled(!model.canGoBack)
             .keyboardShortcut(.leftArrow, modifiers: [])
 
             Spacer()
-            Text("Page \(pageIndex + 1) of \(pages.count)")
+            Text("Page \(model.pageIndex + 1) of \(pages.count)")
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
             Spacer()
 
-            Button { pageIndex += 1 } label: {
+            Button { model.goForward() } label: {
                 Label("Next Page", systemImage: "chevron.right")
             }
-            .disabled(pageIndex >= pages.count - 1)
+            .disabled(!model.canGoForward)
             .keyboardShortcut(.rightArrow, modifiers: [])
         }
         .labelStyle(.iconOnly)
@@ -297,9 +295,10 @@ struct ReaderView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if currentPage?.imageData != nil {
-                Button { showOriginal = true } label: {
-                    Label("Original Photo", systemImage: "photo")
+                Button(action: showOriginalPhoto) {
+                    Label("Original Photo", systemImage: showsPhotoSidePanel ? "photo.fill" : "photo")
                 }
+                .accessibilityValue(showsPhotoSidePanel ? "Shown" : "")
             }
             Menu {
                 Button("Larger Text", systemImage: "textformat.size.larger") {
@@ -318,25 +317,21 @@ struct ReaderView: View {
                 Label("Text Size", systemImage: "textformat.size")
             }
             CaptureMenu(appendingTo: story)
+            EditPagesButton(story: story)
         }
     }
 
     private var originalPhotoSheet: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Page \(pageIndex + 1)").font(.headline)
+                Text("Page \(model.pageIndex + 1)").font(.headline)
                 Spacer()
                 Button("Done") { showOriginal = false }
                     .keyboardShortcut(.defaultAction)
             }
             .padding()
-            ScrollView {
-                if let data = currentPage?.imageData, let image = Image(data: data) {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .padding()
-                }
+            if let data = currentPage?.imageData {
+                PagePhotoView(imageData: data, pageNumber: model.pageIndex + 1)
             }
         }
         .frame(minWidth: 400, minHeight: 500)

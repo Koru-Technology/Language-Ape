@@ -44,6 +44,9 @@ private struct StoryList: View {
         stories.sorted { ($0.lastOpenedAt ?? $0.createdAt) > ($1.lastOpenedAt ?? $1.createdAt) }
     }
 
+    /// The story read most recently, if any has been opened.
+    private var continueReading: Story? { Story.continueReading(in: stories) }
+
     var body: some View {
         Group {
             if stories.isEmpty {
@@ -54,23 +57,35 @@ private struct StoryList: View {
                 }
             } else {
                 List {
-                    ForEach(sortedStories) { story in
-                        NavigationLink(value: story) {
-                            StoryRow(story: story)
-                        }
-                        .contextMenu {
-                            Button("Rename…", systemImage: "pencil") { beginRename(story) }
-                            Button("Delete", systemImage: "trash", role: .destructive) { delete(story) }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button("Delete", systemImage: "trash", role: .destructive) { delete(story) }
-                            Button("Rename", systemImage: "pencil") { beginRename(story) }
-                                .tint(.accentColor)
+                    if let story = continueReading {
+                        Section("Continue Reading") {
+                            NavigationLink(value: story) {
+                                StoryRow(story: story, alwaysShowsProgress: true)
+                            }
+                            .accessibilityIdentifier("continueReading")
                         }
                     }
-                    .onDelete { offsets in
-                        let targets = offsets.map { sortedStories[$0] }
-                        targets.forEach(delete)
+                    Section {
+                        ForEach(sortedStories) { story in
+                            NavigationLink(value: story) {
+                                StoryRow(story: story)
+                            }
+                            .contextMenu {
+                                Button("Rename…", systemImage: "pencil") { beginRename(story) }
+                                Button("Delete", systemImage: "trash", role: .destructive) { delete(story) }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button("Delete", systemImage: "trash", role: .destructive) { delete(story) }
+                                Button("Rename", systemImage: "pencil") { beginRename(story) }
+                                    .tint(.accentColor)
+                            }
+                        }
+                        .onDelete { offsets in
+                            let targets = offsets.map { sortedStories[$0] }
+                            targets.forEach(delete)
+                        }
+                    } header: {
+                        if continueReading != nil { Text("All Stories") }
                     }
                 }
             }
@@ -124,34 +139,4 @@ private struct SampleStoryButton: View {
     }
 }
 
-enum SampleStories {
-    static func sample(for language: StudyLanguage) -> (title: String, text: String) {
-        switch language {
-        case .spanish:
-            ("Un día en el mercado", """
-            Cada sábado por la mañana, María va al mercado con su abuela. Compran tomates rojos, \
-            pan recién hecho y un poco de queso. El vendedor siempre les regala una naranja.
-
-            Después de las compras, se sientan en un café pequeño de la plaza. La abuela pide un \
-            café con leche y María bebe un chocolate caliente mientras miran a la gente pasar.
-            """)
-        case .dutch:
-            ("Een dag aan zee", """
-            Op zondag fietsen Pieter en zijn zus naar het strand. Het waait hard, maar de zon \
-            schijnt en de lucht is helder blauw. Ze nemen boterhammen met kaas mee.
-
-            Aan het eind van de middag drinken ze warme chocolademelk in een strandtent. Daarna \
-            fietsen ze moe maar tevreden terug naar huis, met de wind in de rug.
-            """)
-        case .japanese:
-            ("公園の朝", """
-            毎朝、私は近くの公園を散歩します。公園には大きな桜の木があって、春になるととてもきれいです。\
-            犬と散歩している人もたくさんいます。
-
-            散歩のあと、駅の前のパン屋で朝ごはんを買います。焼きたてのパンはとてもおいしいです。\
-            それから電車に乗って会社へ行きます。
-            """)
-        }
-    }
-}
 #endif

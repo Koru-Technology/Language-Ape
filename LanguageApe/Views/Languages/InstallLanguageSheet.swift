@@ -12,11 +12,15 @@ struct InstallLanguageSheet: View {
     @State private var config: TranslationSession.Configuration?
     @State private var isWorking = false
     @State private var message: String?
+    @ScaledMetric(relativeTo: .largeTitle) private var flagSize: CGFloat = 64
 
     var body: some View {
+        // Scrolls so the content isn't clipped at the largest Dynamic Type sizes.
+        ScrollView {
         VStack(spacing: 20) {
             Text(language.flag)
-                .font(.system(size: 64))
+                .font(.system(size: flagSize))
+                .accessibilityHidden(true)
             Text("Download \(language.displayName)")
                 .font(.title2.bold())
             Text("Language Ape translates words with Apple's on-device \(language.displayName) language pack. Once it's downloaded, translations work offline and your text never leaves this device.")
@@ -51,6 +55,9 @@ struct InstallLanguageSheet: View {
         }
         .padding(28)
         .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
         .translationTask(config) { session in
             do {
                 try await session.prepareTranslation()

@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: macOS + iOS Simulator
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      ADHOC_SIGNING: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Unit + integration tests (macOS)
+        run: scripts/test unit && scripts/test integration
+
+      - name: UI tests (iOS Simulator)
+        run: |
+          SIM=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+ Pro \(" | head -1 | sed 's/ ($//')
+          echo "Using simulator: $SIM"
+          scripts/test ios --simulator "$SIM"
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: build/test-results
+          retention-days: 7

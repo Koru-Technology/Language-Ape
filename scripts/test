@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Run Language Ape's tests. See TESTING.md.
+#
+#   scripts/test                 unit tests on macOS (fast; run these constantly)
+#   scripts/test integration     OCR + import pipeline + real translation on macOS
+#   scripts/test ui              UI tests on the iOS Simulator
+#   scripts/test ios             unit + integration + UI tests on the iOS Simulator
+#   scripts/test device          everything on a connected iPhone (real translation included)
+#   scripts/test all             unit + integration on macOS, then everything on the Simulator
+#
+# Options:
+#   --only <Target/Suite[/test]>   pass through to -only-testing, e.g. --only LanguageApeTests/ReaderModelTests
+#   --simulator <name>             default: "iPhone 17 Pro"
+#   --device <udid>                default: the first paired physical iPhone (or $DEVICE_ID)
+#
+# Environment:
+#   ADHOC_SIGNING=1   sign with "Sign to Run Locally" instead of a development team (CI has no team)
+#   DERIVED_DATA=dir  build folder (default build/DerivedData); use separate ones for parallel runs
+#
+# Logs and .xcresult bundles go to build/test-results/.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+SCHEME=LanguageApe
+SIMULATOR=${SIMULATOR:-"iPhone 17 Pro"}
+DEVICE_ID=${DEVICE_ID:-}
+DERIVED_DATA=${DERIVED_DATA:-"$ROOT/build/DerivedData"}
+RESULTS="$ROOT/build/test-results"
+ONLY=()
+SIGNING=()
+if [[ ${ADHOC_SIGNING:-0} == 1 ]]; then
+  SIGNING=(CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
+else
+  SIGNING=(-allowProvisioningUpdates)
+fi
+
+MODE=unit
+if [[ $# -gt 0 && $1 != -* ]]; then MODE=$1; shift; fi
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --only) ONLY+=("-only-testing:$2"); shift 2 ;;
+    --simulator) SIMULATOR=$2; shift 2 ;;
+    --device) DEVICE_ID=$2; shift 2 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+# Regenerate the Xcode project when project.yml or the source folders changed.
+if [[ ! -d $SCHEME.xcodeproj ]] || [[ -n $(find project.yml LanguageApe LanguageApeTests LanguageApeIntegrationTests \
+      LanguageApeUITests -newer $SCHEME.xcodeproj/project.pbxproj -print -quit 2>/dev/null) ]]; then
+  echo "▸ Regenerating $SCHEME.xcodeproj"
+  xcodegen generate --quiet
+fi
+
+mkdir -p "$RESULTS"
+
+first_iphone() {
+  local json
+  json=$(mktemp)
+  xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || true
+  python3 -I - "$json" <<'PY'
+import json, sys
+try:
+    devices = json.load(open(sys.argv[1]))["result"]["devices"]
+except Exception:
+    sys.exit(0)
+for d in devices:
+    hw, conn = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
+    if hw.get("reality") == "physical" and hw.get("platform") == "iOS" and conn.get("pairingState") == "paired":
+        print(hw.get("udid", ""))
+        break
+PY
+  rm -f "$json"
+}
+
+# run <label> <destination> <target...>
+run() {
+  local label=$1 destination=$2
+  shift 2
+  local targets=()
+  if [[ ${#ONLY[@]} -gt 0 ]]; then
+    targets=("${ONLY[@]}")
+  else
+    for target in "$@"; do targets+=("-only-testing:$target"); done
+  fi
+  local stamp log bundle
+  stamp=$(date +%Y%m%d-%H%M%S)-$$
+  log="$RESULTS/$label-$stamp.log"
+  bundle="$RESULTS/$label-$stamp.xcresult"
+
+  echo "▸ $label: ${targets[*]#-only-testing:}"
+  local start=$SECONDS status=0
+  xcodebuild test \
+    -scheme "$SCHEME" \
+    -destination "$destination" \
+    -derivedDataPath "$DERIVED_DATA" \
+    -resultBundlePath "$bundle" \
+    "${SIGNING[@]}" \
+    "${targets[@]}" >"$log" 2>&1 || status=$?
+
+  # Failures, skips and summaries from Swift Testing and XCTest; the full log is kept on disk.
+  grep -E "\.swift:[0-9]+:[0-9]+: error:|^(xcodebuild: )?error:|✘|➜ Test|recorded an issue|Test Case .* failed|XCTAssert|Executed [0-9]+ tests?|Test run with|\*\* TEST" "$log" \
+    | grep -v "Executed 0 tests" | sed 's/^/  /' || true
+  if [[ $status -eq 0 ]]; then
+    echo "✔ $label passed in $((SECONDS - start))s"
+  else
+    echo "✘ $label failed in $((SECONDS - start))s. Log: $log"
+    echo "  Results: open \"$bundle\""
+    FAILED=1
+  fi
+}
+
+MAC="platform=macOS"
+SIM="platform=iOS Simulator,name=$SIMULATOR"
+FAILED=0
+
+case $MODE in
+  unit)
+    run unit-macos "$MAC" LanguageApeTests ;;
+  integration)
+    run integration-macos "$MAC" LanguageApeIntegrationTests ;;
+  ui)
+    run ui-ios-simulator "$SIM" LanguageApeUITests ;;
+  ios)
+    run ios-simulator "$SIM" LanguageApeTests LanguageApeIntegrationTests LanguageApeUITests ;;
+  device)
+    DEVICE_ID=${DEVICE_ID:-$(first_iphone)}
+    if [[ -z $DEVICE_ID ]]; then
+      echo "No paired iPhone found. Connect and unlock it, or pass --device <udid>." >&2
+      exit 1
+    fi
+    echo "▸ Using iPhone $DEVICE_ID (keep it unlocked while the UI tests run)"
+    run device "platform=iOS,id=$DEVICE_ID" LanguageApeTests LanguageApeIntegrationTests LanguageApeUITests ;;
+  all)
+    run macos "$MAC" LanguageApeTests LanguageApeIntegrationTests
+    run ios-simulator "$SIM" LanguageApeTests LanguageApeIntegrationTests LanguageApeUITests ;;
+  *)
+    echo "Unknown mode: $MODE (try --help)" >&2
+    exit 2 ;;
+esac
+
+exit $FAILED

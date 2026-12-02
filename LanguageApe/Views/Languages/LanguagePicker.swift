@@ -21,6 +21,9 @@ struct LanguagePicker: View {
                 }
                 .disabled(status == .unsupported)
             }
+            Divider()
+            Button("Show Tips", systemImage: "lightbulb") { appState.showTips() }
+                .disabled(appState.needsLanguageChoice || !appState.isCurrentLanguageInstalled)
         } label: {
             HStack(spacing: 6) {
                 Text(appState.language.flag)

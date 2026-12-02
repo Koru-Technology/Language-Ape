@@ -36,6 +36,8 @@ struct CaptureMenu: View {
             }
         }
         .disabled(isLoading)
+        .focusedSceneValue(appendingTo == nil ? \.newStoryImport : \.addPageImport,
+                           isLoading ? nil : ImportAction(run: openDefaultImporter))
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoSelection,
                       maxSelectionCount: 20, selectionBehavior: .ordered, matching: .images)
         .onChange(of: photoSelection) { _, items in
@@ -68,6 +70,15 @@ struct CaptureMenu: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    /// The menu-bar import: a file picker on Mac, the photo library elsewhere.
+    private func openDefaultImporter() {
+        #if os(macOS)
+        showFileImporter = true
+        #else
+        showPhotoPicker = true
+        #endif
     }
 
     private func importPhotos(_ items: [PhotosPickerItem]) async {

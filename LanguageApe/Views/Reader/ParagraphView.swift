@@ -6,7 +6,19 @@ final class FrameStore {
     var frames: [Int: CGRect] = [:]
 }
 
+/// VoiceOver behavior for a paragraph read as one element (see `ReaderAccessibility`).
+struct ParagraphAccessibility {
+    /// "mercado: market" when the selection is in this paragraph.
+    var value: String
+    /// Step the selection through this paragraph's words: +1 or -1.
+    var step: (Int) -> Void
+    var translateSentence: () -> Void
+    var translateParagraph: () -> Void
+}
+
 /// One paragraph of a `ReaderPage`, laid out token by token so each word can be hit-tested.
+/// With `accessibility` set (VoiceOver), the paragraph is one element that reads as text;
+/// otherwise every word is its own button.
 struct ParagraphView: View {
     let page: ReaderPage
     let tokenIndices: [Int]
@@ -15,12 +27,31 @@ struct ParagraphView: View {
     let font: Font
     let lineSpacing: CGFloat
     let frames: FrameStore
+    var accessibility: ParagraphAccessibility? = nil
 
     var body: some View {
-        TokenFlowLayout(lineSpacing: lineSpacing) {
+        let layout = TokenFlowLayout(lineSpacing: lineSpacing) {
             ForEach(tokenIndices, id: \.self) { index in
                 tokenView(index)
             }
+        }
+        if let accessibility {
+            layout
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(ReaderAccessibility.label(of: page, tokenIndices: tokenIndices))
+                .accessibilityValue(accessibility.value)
+                .accessibilityHint("Swipe up or down to translate word by word.")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: accessibility.step(1)
+                    case .decrement: accessibility.step(-1)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityAction(named: "Translate Sentence", accessibility.translateSentence)
+                .accessibilityAction(named: "Translate Paragraph", accessibility.translateParagraph)
+        } else {
+            layout
         }
     }
 
@@ -44,7 +75,8 @@ struct ParagraphView: View {
 
         if token.isWord {
             label
-                .accessibilityAddTraits(.isButton)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityValue(underlined.contains(index) ? "Saved" : "")
                 .onGeometryChange(for: CGRect.self) { proxy in
                     proxy.frame(in: .named(ReaderView.coordinateSpace))
                 } action: { frame in

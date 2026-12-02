@@ -73,4 +73,17 @@ import Testing
         #expect(cleaned[1] == ["Texto de la segunda página.", "13"])
         #expect(cleaned[2] == pages[2])
     }
+
+    @Test(arguments: ["з", "|", "•3", "l"])
+    func edgeScrapsAreRemoved(scrap: String) {
+        let body = "Un párrafo de texto normal."
+        #expect(PageCleaner.clean([body, scrap], title: nil) == [body])
+        #expect(PageCleaner.clean([scrap, body], title: nil) == [body])
+    }
+
+    @Test func shortJapaneseHeadingIsNotAScrap() {
+        #expect(!PageCleaner.isScrap("雪"))
+        #expect(!PageCleaner.isScrap("はい"))
+        #expect(PageCleaner.clean(["雪", "雪が降っています。"], title: nil) == ["雪", "雪が降っています。"])
+    }
 }

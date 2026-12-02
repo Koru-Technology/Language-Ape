@@ -10,7 +10,7 @@ struct VocabularyView: View {
         SavedWordList(language: appState.language, searchText: searchText)
             .id(appState.language)
             .navigationTitle("Saved Words")
-            .searchable(text: $searchText, prompt: "Search words or translations")
+            .searchable(text: $searchText, prompt: "Search words, translations or notes")
     }
 }
 
@@ -32,11 +32,8 @@ private struct SavedWordList: View {
     }
 
     private var filtered: [SavedWord] {
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return words }
-        return words.filter {
-            $0.term.localizedCaseInsensitiveContains(query)
-                || $0.translation.localizedCaseInsensitiveContains(query)
+        words.filter {
+            SavedWordDisplay.matches(searchText, term: $0.term, translation: $0.translation, note: $0.note)
         }
     }
 
@@ -93,6 +90,12 @@ private struct SavedWordRow: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(word.term).font(.headline)
             Text(word.translation)
+            if !word.note.isEmpty {
+                Label(word.note, systemImage: "note.text")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             if !word.context.isEmpty {
                 Text(word.context)
                     .font(.caption)
@@ -106,8 +109,9 @@ private struct SavedWordRow: View {
     }
 }
 
+/// A saved word's details. The translation and note are editable and save automatically.
 private struct SavedWordDetail: View {
-    let word: SavedWord
+    @Bindable var word: SavedWord
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
@@ -118,43 +122,65 @@ private struct SavedWordDetail: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(word.term)
-                    .font(.largeTitle.bold())
-                    .textSelection(.enabled)
-                Text(word.translation)
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-            if !word.context.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Context").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(word.context).textSelection(.enabled)
-                }
-            }
-            Text("Saved \(word.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-            Spacer(minLength: 0)
-            HStack {
-                if let storyID = word.storyID, storyExists(storyID) {
-                    Button("Open Story", systemImage: "book") {
-                        dismiss()
-                        appState.openStory(id: storyID)
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(word.term)
+                            .font(.largeTitle.bold())
+                            .textSelection(.enabled)
+                        if let form = word.dictionaryForm {
+                            Text("Dictionary form: \(form)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                Section("Translation") {
+                    TextField("Translation", text: $word.translation, axis: .vertical)
+                        .accessibilityIdentifier("savedWordTranslation")
+                }
+                Section("Note") {
+                    TextField("Add a note", text: $word.note, axis: .vertical)
+                        .lineLimit(2...6)
+                        .accessibilityIdentifier("savedWordNote")
+                }
+                if !word.context.isEmpty {
+                    Section("Context") {
+                        Text(SavedWordDisplay.highlightedContext(of: word.savedTerm, language: word.language))
+                            .textSelection(.enabled)
+                    }
+                }
+                Section {
+                } footer: {
+                    Text("Saved \(word.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Saved Word")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                // In the toolbar so it's visible even when the sheet is half height.
+                if let storyID = word.storyID, storyExists(storyID) {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Open Story", systemImage: "book") {
+                            dismiss()
+                            appState.openStory(id: storyID)
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
-        .padding(24)
-        .frame(minWidth: 320, idealWidth: 400, maxWidth: 520, alignment: .leading)
         #if os(iOS)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        #else
+        .frame(minWidth: 360, idealWidth: 440, minHeight: 420, idealHeight: 520)
         #endif
     }
 }

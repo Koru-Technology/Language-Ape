@@ -13,7 +13,8 @@ nonisolated enum PageCleaner {
     /// Returns the input unchanged if cleaning would leave nothing.
     static func clean(_ paragraphs: [String], title: String?) -> [String] {
         let isClutter = { (paragraph: String) in
-            isPageNumber(paragraph) || (title.map { matchesTitle(paragraph, title: $0) } ?? false)
+            isPageNumber(paragraph) || isScrap(paragraph)
+                || (title.map { matchesTitle(paragraph, title: $0) } ?? false)
         }
         var result = paragraphs
         for _ in 0..<maxEdgeParagraphs {
@@ -78,6 +79,15 @@ nonisolated enum PageCleaner {
         let text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 16 else { return false }
         return text.wholeMatch(of: pageNumberPattern) != nil
+    }
+
+    /// A one- or two-character paragraph: OCR noise or a misread page number ("з" for "3").
+    /// Only ever removed from the edge of a page. Kanji and kana are exempt, because a one- or
+    /// two-character Japanese heading ("雪") is real text.
+    static func isScrap(_ paragraph: String) -> Bool {
+        let text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 2 else { return false }
+        return !text.unicodeScalars.contains { $0.properties.isIdeographic || (0x3040...0x30FF).contains($0.value) }
     }
 
     /// True when `paragraph` is the title, ignoring case, accents, punctuation and page numbers.

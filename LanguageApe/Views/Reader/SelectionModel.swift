@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Synchronization
 
 /// One page of a story, tokenized as a single string so that every token range
 /// (and therefore every selection) indexes into the same `text`.
@@ -53,19 +54,48 @@ nonisolated struct ReaderPage: Sendable {
             .replacingOccurrences(of: Self.paragraphSeparator, with: language.usesSpaces ? " " : "")
     }
 
-    /// Token indices covered by any occurrence of `terms` that starts and ends on word
-    /// boundaries (so "el" doesn't match inside "hotel"). Used to underline saved words.
-    func tokenIndices(matching terms: some Sequence<String>) -> Set<Int> {
+    /// Match keys (normalized dictionary forms) of the word tokens, computed on first use and
+    /// shared by copies of this page. See `Lemmatizer`.
+    var matchKeys: [String?] {
+        keyCache.value.withLock { cached in
+            if let cached { return cached }
+            let keys = Lemmatizer.matchKeys(for: tokens, in: text, language: language)
+            cached = keys
+            return keys
+        }
+    }
+
+    private let keyCache = KeyCache()
+
+    private final class KeyCache: Sendable {
+        let value = Mutex<[String?]?>(nil)
+    }
+
+    /// Token indices of saved words and phrases on this page, for highlighting:
+    /// - every occurrence of the term's exact text that starts and ends on word boundaries
+    ///   (so "el" doesn't match inside "hotel"), and
+    /// - every word, or run of consecutive words within a paragraph, with the same dictionary
+    ///   forms as the term (saving "comer" also highlights "comió").
+    func tokenIndices(matching terms: [SavedTerm]) -> Set<Int> {
+        guard !terms.isEmpty else { return [] }
         var starts: [String.Index: Int] = [:]
         var ends: [String.Index: Int] = [:]
+        var byWord: [String: [Int]] = [:]
         for (index, token) in tokens.enumerated() where token.isWord {
             starts[token.range.lowerBound] = index
             ends[token.range.upperBound] = index
+            byWord[token.text.lowercased(), default: []].append(index)
         }
         var result = Set<Int>()
-        for raw in terms {
-            let term = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for saved in terms {
+            let term = saved.term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !term.isEmpty else { continue }
+            // A single word in a spaced language is a whole token: look it up instead of
+            // scanning the page text (a long page with hundreds of saved words stays fast).
+            if language.usesSpaces, term.allSatisfy({ $0.isLetter || $0.isNumber }) {
+                result.formUnion(byWord[term.lowercased()] ?? [])
+                continue
+            }
             var searchStart = text.startIndex
             while searchStart < text.endIndex,
                   let match = text.range(of: term, options: [.caseInsensitive], range: searchStart..<text.endIndex) {
@@ -73,6 +103,41 @@ nonisolated struct ReaderPage: Sendable {
                     result.formUnion(first...last)
                 }
                 searchStart = match.upperBound
+            }
+        }
+        result.formUnion(lemmaMatches(terms))
+        return result
+    }
+
+    private func lemmaMatches(_ terms: [SavedTerm]) -> Set<Int> {
+        let keys = matchKeys
+        // Word token indices by key, and each word's position among the words.
+        var single: [String: [Int]] = [:]
+        var words: [Int] = []
+        var position: [Int: Int] = [:]
+        for (index, key) in keys.enumerated() {
+            if let key {
+                single[key, default: []].append(index)
+                position[index] = words.count
+                words.append(index)
+            }
+        }
+        var result = Set<Int>()
+        for saved in terms {
+            let termKeys = Lemmatizer.matchKeys(for: saved, language: language)
+            guard let firstKey = termKeys.first else { continue }
+            if termKeys.count == 1 {
+                result.formUnion(single[firstKey] ?? [])
+                continue
+            }
+            // Phrases: consecutive words whose keys match in order, within one paragraph.
+            for start in single[firstKey] ?? [] {
+                guard let from = position[start], from + termKeys.count <= words.count else { continue }
+                let run = words[from..<(from + termKeys.count)]
+                let matches = zip(run, termKeys).allSatisfy { keys[$0] == $1 }
+                guard matches, let last = run.last else { continue }
+                let crossesParagraph = (start...last).contains { !tokens[$0].isWord && tokens[$0].text.contains("\n") }
+                if !crossesParagraph { result.formUnion(start...last) }
             }
         }
         return result
@@ -128,6 +193,17 @@ nonisolated struct SelectionModel: Sendable {
 
     mutating func endDrag() {
         dragAnchor = nil
+    }
+
+    /// Select a token range directly (keyboard, VoiceOver), trimmed to start and end on words.
+    /// Returns false, leaving the selection unchanged, if the range contains no words.
+    @discardableResult
+    mutating func select(_ range: ClosedRange<Int>) -> Bool {
+        let words = range.clamped(to: 0...max(page.tokens.count - 1, 0)).filter { page.tokens[$0].isWord }
+        guard !page.tokens.isEmpty, let first = words.first, let last = words.last else { return false }
+        dragAnchor = nil
+        selection = first...last
+        return true
     }
 
     mutating func clear() {

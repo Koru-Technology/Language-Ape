@@ -128,18 +128,12 @@ struct ImportReviewView: View {
         switch outcome {
         case .success(let recognized):
             // Drop the title heading and page numbers; the reader shows the title in the nav bar.
-            var headingToRemove = cleaningTitle
-            if index == 0, appendingTo == nil {
-                // On the first page only a detected heading is removed, never an ordinary first line.
-                let heading = PageCleaner.detectTitle(in: PageCleaner.paragraphs(of: recognized.text),
-                                                      visionTitle: recognized.title)
-                headingToRemove = heading
-                if !titleEdited {
-                    title = Self.defaultTitle(from: heading ?? PageCleaner.clean(text: recognized.text, title: nil),
-                                              usesSpaces: language.usesSpaces)
-                }
-            }
-            pages[index].text = PageCleaner.clean(text: recognized.text, title: headingToRemove)
+            let result = PageImport.clean(recognized,
+                                          isFirstPageOfNewStory: index == 0 && appendingTo == nil,
+                                          storyTitle: cleaningTitle,
+                                          usesSpaces: language.usesSpaces)
+            if let suggested = result.suggestedTitle, !titleEdited { title = suggested }
+            pages[index].text = result.text
             pages[index].state = .done
         case .failure(let error):
             pages[index].state = .failed(error.localizedDescription)
@@ -165,19 +159,6 @@ struct ImportReviewView: View {
             saveError = error.localizedDescription
         }
     }
-
-    /// The first non-empty line of the text, cut to about 60 characters.
-    static func defaultTitle(from text: String, usesSpaces: Bool, limit: Int = 60) -> String {
-        let line = text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? ""
-        guard line.count > limit else { return line }
-        var cut = String(line.prefix(limit))
-        if usesSpaces, let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > limit / 2 {
-            cut = String(cut[..<space])
-        }
-        return cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
-    }
 }
 
 struct ReviewPage: Identifiable {
@@ -198,9 +179,14 @@ struct ReviewPage: Identifiable {
 private struct PageReviewRow: View {
     @Binding var page: ReviewPage
     let retry: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        // At accessibility sizes the thumbnail goes above the text so the editor keeps its width.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
             thumbnail
             VStack(alignment: .leading, spacing: 8) {
                 switch page.state {

@@ -19,13 +19,15 @@ open LanguageApe.xcodeproj
 
 The Xcode project is generated from `project.yml` and isn't checked in.
 
-Tests (Swift Testing):
+Tests:
 
 ```sh
-xcodebuild test -scheme LanguageApe -destination 'platform=macOS'
+scripts/test              # unit tests on macOS, a few seconds
+scripts/test all          # everything on macOS and the iOS Simulator
+scripts/test device       # everything on a connected iPhone, including real translation
 ```
 
-> Translation doesn't run in the iOS Simulator. Test translation on a Mac or a physical device.
+See [TESTING.md](TESTING.md) for the test layers and how to add tests.
 
 ## Project layout
 
@@ -35,7 +37,10 @@ LanguageApe/
   Services/    OCR, tokenizing, translation, language-pack availability
   Views/       Library, Capture, Reader, Vocabulary, Languages
   Support/     Cross-platform helpers
-LanguageApeTests/
+LanguageApeTests/              Fast unit tests (Swift Testing)
+LanguageApeIntegrationTests/   Real OCR, import pipeline, real translation
+LanguageApeUITests/            XCUITest flows against a seeded in-memory app
+scripts/test                   Test runner used locally and in CI
 ```
 
 See [CONVENTIONS.md](CONVENTIONS.md) for the architecture rules contributors follow.

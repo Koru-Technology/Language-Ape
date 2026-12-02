@@ -135,3 +135,33 @@ struct SelectionModelTests {
         #expect(texts == ["Qué", " ", "tal"])
     }
 }
+
+struct SelectionModelDirectSelectTests {
+    let page = ReaderPage(paragraphs: ["Hola, mundo bonito."], language: .spanish)
+
+    @Test func selectTrimsRangeToWords() throws {
+        var model = SelectionModel(page: page)
+        let words = page.wordIndices
+        let selected = model.select(0...page.tokens.count - 1)
+        #expect(selected)
+        #expect(model.selection == words.first!...words.last!)
+        #expect(model.selectedText == "Hola, mundo bonito")
+    }
+
+    @Test func selectWithoutWordsKeepsSelection() throws {
+        var model = SelectionModel(page: page)
+        let word = page.wordIndices[1]
+        model.select(word...word)
+        let comma = try #require(page.tokens.firstIndex { $0.text == "," })
+        let selected = model.select(comma...comma)
+        #expect(!selected)
+        #expect(model.selection == word...word)
+    }
+
+    @Test func selectClampsOutOfRangeBounds() {
+        var model = SelectionModel(page: page)
+        let selected = model.select(2...10_000)
+        #expect(selected)
+        #expect(model.selection?.upperBound == page.wordIndices.last)
+    }
+}

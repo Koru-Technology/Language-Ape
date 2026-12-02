@@ -53,18 +53,26 @@ private struct LanguageCard: View {
     let status: PackStatus
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var flagSize: CGFloat = 40
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 16) {
+            // Stack vertically at accessibility sizes so names and status don't get squeezed.
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 16))
+            layout {
                 Text(language.flag)
-                    .font(.system(size: 40))
+                    .font(.system(size: flagSize))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(language.displayName)
                         .font(.title3.weight(.semibold))
                     Text(language.nativeName)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 if status == .unknown {
                     ProgressView().controlSize(.small)
                 } else {
