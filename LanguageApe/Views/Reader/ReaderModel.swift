@@ -314,7 +314,6 @@ final class ReaderModel {
         var content = TranslationCardContent(source: text, context: context, phase: .loading)
         content.insight = insight
         content.isRevealed = isRevealed
-        content.isEdited = insight?.isTyped ?? false
         // A save requested for another text (e.g. before switching readings) doesn't carry over.
         if card?.source != text { pendingSaveContext = nil }
         content.savePending = pendingSaveContext != nil
@@ -346,9 +345,11 @@ final class ReaderModel {
     /// Whether Edit Line can start: something is selected and its popover is showing.
     var canEditLine: Bool { card != nil && selection?.selection != nil && card?.phase != .selecting }
 
-    /// The … menu's Edit Line: open the popover's text field for the selected word or phrase.
+    /// The … menu's Edit Line: open a text field holding the selected text, to fix it on the page
+    /// (an OCR error, a missing word).
     func beginEditingLine() {
-        guard canEditLine else { return }
+        guard canEditLine, let text = selection?.selectedText else { return }
+        card?.editingText = text
         card?.isEditing = true
     }
 
@@ -357,21 +358,21 @@ final class ReaderModel {
         card?.isEditing = false
     }
 
-    /// Edit Line's Done: translate `text` instead of the selection, e.g. to fix an OCR error or
-    /// type the dictionary form. The star then saves `text`, with the original sentence as context.
-    func editSource(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let content = card, !trimmed.isEmpty, trimmed != content.source else { return }
-        pendingSaveContext = nil
-        linkedTokens = []
-        startTranslation(of: trimmed, context: content.context, insight: insightBuilder.insight(forTyped: trimmed))
+    /// Edit Line's Done: replace the selected text on the page with `text`, then clear the selection.
+    func replaceSelection(with text: String) {
+        let replacement = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let page, let range = selection?.selection, let currentPage else { return cancelEditingLine() }
+        guard replacement != page.text(for: range),
+              let newText = PageTextEdit.replacing(page.sourceRange(range), in: page.text, with: replacement,
+                                                   storedText: currentPage.text)
+        else { return cancelEditingLine() }
+        story.updateText(of: currentPage, to: newText)
+        rebuildPage()
     }
 
     /// The popover's Retry: translate the card's text again, in the same reading.
     func retryTranslation() {
-        if let card, card.isEdited {
-            startTranslation(of: card.source, context: card.context, insight: card.insight)
-        } else if let card, let insight = card.insight {
+        if let card, let insight = card.insight {
             present(text: insight.word, context: card.context, insight: insight)
         } else {
             translateSelection()

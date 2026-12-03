@@ -18,16 +18,31 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
   `translationTarget`); don't add language parameters or per-language branches.
 - `AppState` takes its dependencies in `init` (UserDefaults, pack status provider, translator factory).
   Don't reach for `UserDefaults.standard` or `LanguageAvailability` elsewhere.
-- Persistence: SwiftData models `Story`, `StoryPage`, `SavedWord` only, registered in
-  `ModelContainer.languageApeSchema` (add new models there). Use `@Query` in views and
+- Persistence: SwiftData models `Story`, `StoryPage`, `SavedWord` only, listed in the current
+  `VersionedSchema` (`SchemaV3`, exposed as `ModelContainer.languageApeSchema`; add new models there). Use `@Query` in views and
   `@Environment(\.modelContext)` for writes. `Story` and `SavedWord` keep a
   `languageCode` that is always "nl"; queries filter on `languageCode == "nl"` so rows from the old
   multi-language app stay hidden.
 - Save words only through `SavedWord.upsert(...)` (it also stores the word's dictionary form). Add pages only
   through `Story.appendPage(...)`; reorder, delete and edit them only through `Story.movePages(fromOffsets:toOffset:)`,
   `Story.deletePage(_:)` and `Story.updateText(of:to:)`, which keep page indexes 0…n-1.
-- New model properties always have a default value and nothing new is `@Attribute(.unique)`, so the models
-  stay compatible with iCloud sync.
+- **iCloud sync.** The library syncs through the user's private CloudKit database
+  (`CloudSync.containerIdentifier`; builds without iCloud entitlements stay local). Every model change
+  must keep it valid, and `CloudKitSchemaTests` checks:
+  - every property has a default value or is optional; no `@Attribute(.unique)`; every relationship is
+    optional (`Story.pages` is `[StoryPage]?`; read it through `sortedPages` and `pageCount`);
+  - schema changes add a new `VersionedSchema` and a stage in `LibraryMigrationPlan`
+    (`Models/Migration/`); `SchemaV1`/`SchemaV2` are frozen snapshots of older libraries;
+  - once the CloudKit schema is deployed to production, changes are additive only: never rename or
+    remove a property.
+- Uniqueness is enforced in code: `SavedWord.upsert` reuses a row with the same `key`, and
+  `LibraryDeduplicator` merges words saved on two devices (`LibraryMaintenance` runs it at launch and
+  after iCloud changes).
+- Page photos never sync: they're files in `PageImageStore`, named by `StoryPage.id`, behind the computed
+  `StoryPage.imageData`. Delete pages with `Story.deletePage(_:)` and call `Story.deletePhotos()` before
+  deleting a story.
+- Synced settings: `SettingsSync.syncedKeys` (theme, font, reveal mode) go through iCloud key-value
+  storage; text size stays per device. Add a setting there only if it makes sense on every device.
 - Reading position: `Story.lastPageIndex` / `lastParagraphIndex`, maintained by `ReaderModel`
   (`topParagraph`). `Story.continueReading(in:)` picks the story for the library's Continue Reading section.
 - Onboarding: `AppState.hasSeenOnboarding`, `shouldShowOnboarding`, `showTips()`, `finishOnboarding()`.

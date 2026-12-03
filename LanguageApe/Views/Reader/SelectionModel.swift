@@ -40,7 +40,8 @@ nonisolated struct ReaderPage: Sendable {
 
     var wordIndices: [Int] { tokens.indices.filter { tokens[$0].isWord } }
 
-    private func sourceRange(_ range: ClosedRange<Int>) -> Range<String.Index> {
+    /// Where a token range sits in `text`.
+    func sourceRange(_ range: ClosedRange<Int>) -> Range<String.Index> {
         tokens[range.lowerBound].range.lowerBound..<tokens[range.upperBound].range.upperBound
     }
 

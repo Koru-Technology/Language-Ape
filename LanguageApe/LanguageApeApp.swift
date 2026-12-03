@@ -5,6 +5,8 @@ import SwiftUI
 struct LanguageApeApp: App {
     @State private var appState: AppState
     private let container: ModelContainer
+    private let maintenance: LibraryMaintenance
+    private let settingsSync: SettingsSync?
 
     init() {
         #if DEBUG
@@ -12,12 +14,20 @@ struct LanguageApeApp: App {
             testing.applyGlobalSettings()
             _appState = State(initialValue: testing.makeAppState())
             container = Self.makeContainer { try testing.makeContainer() }
+            maintenance = LibraryMaintenance(container: container)
+            settingsSync = nil
             return
         }
         #endif
         _appState = State(initialValue: AppState())
         // When the app only hosts unit tests, keep the user's library out of it.
-        container = Self.makeContainer { try ModelContainer.languageApe(inMemory: Self.isHostingUnitTests) }
+        container = Self.makeContainer { try ModelContainer.languageApe(inMemory: RuntimeMode.isHostingUnitTests) }
+        maintenance = LibraryMaintenance(container: container)
+        settingsSync = CloudSync.isEnabled ? SettingsSync() : nil
+        if !RuntimeMode.isHostingUnitTests {
+            maintenance.start()
+            settingsSync?.start()
+        }
     }
 
     var body: some Scene {
@@ -36,11 +46,6 @@ struct LanguageApeApp: App {
             SettingsView()
         }
         #endif
-    }
-
-    private static var isHostingUnitTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil
     }
 
     private static func makeContainer(_ make: () throws -> ModelContainer) -> ModelContainer {

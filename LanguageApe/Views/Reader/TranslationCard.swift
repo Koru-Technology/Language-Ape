@@ -26,10 +26,10 @@ struct TranslationCardContent: Equatable {
     var insight: WordInsight? = nil
     /// False while the popover hides the translation behind the book button (`PopoverRevealMode.hidden`).
     var isRevealed = true
-    /// True after Edit Line: `source` is text the learner typed, not the selection.
-    var isEdited = false
-    /// Edit Line is open: the popover shows a text field instead of the translation.
+    /// Edit Line is open: the popover shows a text field holding `editingText` (the selected text on
+    /// the page) instead of the translation.
     var isEditing = false
+    var editingText = ""
     /// The star was tapped before the translation arrived; the word is saved when it does.
     var savePending = false
     /// True in the separable-verb reading: `source` is then the infinitive ("opbellen") rather than
@@ -146,11 +146,11 @@ struct TranslationPopover: View {
         }
     }
 
-    /// Edit Line's text field (opened from the reader's … menu): Done or Enter confirms, Escape (Mac)
-    /// or the cancel button cancels.
+    /// Edit Line's text field (opened from the reader's … menu): Done or Enter replaces the selected
+    /// text on the page; Escape (Mac) or the cancel button cancels.
     private var editor: some View {
         HStack(spacing: 8) {
-            TextField("Word or phrase", text: $draft)
+            TextField("Text", text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .focused($editorFocused)
                 .onSubmit(confirmEdit)
@@ -176,14 +176,14 @@ struct TranslationPopover: View {
             .accessibilityIdentifier("editCancel")
         }
         .onAppear {
-            draft = content.source
+            draft = content.editingText
             editorFocused = true
         }
     }
 
     private func confirmEdit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text != content.source else { return onCancelEdit() }
+        guard text != content.editingText else { return onCancelEdit() }
         onEdit(text)
     }
 

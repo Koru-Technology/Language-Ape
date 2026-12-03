@@ -12,6 +12,8 @@
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.education</string>
+	<key>LanguageApeCloudKitContainer</key><string>$(CLOUDKIT_CONTAINER)</string>
+	<key>UIBackgroundModes</key><array><string>remote-notification</string></array>
 	<key>NSCameraUsageDescription</key><string>Language Ape uses the camera to scan pages of text you want to read.</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UIApplicationSceneManifest</key>

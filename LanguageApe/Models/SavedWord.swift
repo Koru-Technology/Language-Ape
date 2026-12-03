@@ -3,8 +3,11 @@ import SwiftData
 
 @Model
 final class SavedWord {
-    /// `nl:lowercased term`, so the same term can't be saved twice.
-    @Attribute(.unique) var key: String = ""
+    /// Tells duplicates apart deterministically (see `LibraryDeduplicator`).
+    var id: UUID = UUID()
+    /// `nl:lowercased term`. Not `.unique` (iCloud sync doesn't allow it): the same term saved on two
+    /// devices syncs into two rows, which `LibraryDeduplicator` merges.
+    var key: String = ""
     var term: String = ""
     var translation: String = ""
     /// Always "nl". Kept from when the app supported several languages, so existing libraries
@@ -25,6 +28,7 @@ final class SavedWord {
     var paragraphIndex: Int?
 
     init(term: String, translation: String, context: String, storyID: UUID?) {
+        self.id = UUID()
         self.key = SavedWord.makeKey(term: term)
         self.term = term
         self.translation = translation

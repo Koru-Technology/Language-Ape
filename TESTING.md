@@ -70,6 +70,9 @@ Simulator, for every push to `main` and every pull request. CI has no signing te
   Tests pass a throwaway `UserDefaults(suiteName:)` and a fixed pack status.
 - **In-memory SwiftData.** `ModelContainer.languageApe(inMemory: true)`. When the app is only hosting
   unit tests it uses an in-memory store too, so running tests on your iPhone never touches your library.
+  Tests and UI-testing mode never sync, and page photos go to a temporary folder.
+- **Migration fixture.** `LanguageApeTests/Fixtures/library-v1` is a library written by the pre-iCloud
+  app; `LibraryMigrationTests` migrates a copy. Keep it: it proves real users' libraries still open.
 - **Logic outside views.** `ReaderModel` (reader behavior), `SelectionModel`, `ReaderPage`,
   `PageImport` and `PageCleaner` are plain types. Unit tests drive `ReaderModel` with synthetic word
   frames instead of real gestures.

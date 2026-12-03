@@ -302,7 +302,7 @@ struct ReaderModelTests {
         #expect(model.page?.text == "Drie.")
 
         let last = try #require(model.story.sortedPages.last)
-        model.story.pages.removeAll { $0 === last }
+        model.story.pages?.removeAll { $0 === last }
         context.delete(last)
         model.rebuildPage()
         #expect(model.pageIndex == 1)

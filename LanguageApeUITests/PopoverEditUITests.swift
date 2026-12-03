@@ -1,6 +1,6 @@
 import XCTest
 
-/// Edit Line (reader's … menu): edit the selected word or phrase in the popover, then Done or Enter.
+/// Edit Line (reader's … menu): fix the selected text on the page, then Done or Enter.
 final class PopoverEditUITests: UITestCase {
     private var editField: XCUIElement { app.textFields["editField"].firstMatch }
 
@@ -11,6 +11,7 @@ final class PopoverEditUITests: UITestCase {
         assertTranslation("EN(\(word))")
         chooseReaderOption("Edit Line")
         XCTAssertTrue(editField.waitForExistence(timeout: Self.timeout), "No edit field")
+        XCTAssertEqual(editField.value as? String, word, "The field starts with the selected text")
     }
 
     private func replaceText(with text: String) {
@@ -22,40 +23,32 @@ final class PopoverEditUITests: UITestCase {
     }
 
     @MainActor
-    func testDoneTranslatesTheEditedWord() {
-        startEditing("markt")
-        replaceText(with: "markten")
+    func testDoneReplacesTheWordOnThePage() {
+        startEditing("zaterdagochtend")
+        replaceText(with: "zondagochtend")
         app.buttons["editDone"].firstMatch.tap()
-        assertTranslation("EN(markten)")
+        XCTAssertTrue(word("zondagochtend").waitForExistence(timeout: Self.timeout), "The page wasn't updated")
+        XCTAssertFalse(word("zaterdagochtend").exists)
         XCTAssertFalse(editField.exists)
+        XCTAssertFalse(popover.exists, "No popover after editing")
     }
 
     @MainActor
     func testEnterConfirmsTheEdit() {
-        startEditing("markt")
-        replaceText(with: "de markt\n")
-        assertTranslation("EN(de markt)")
+        startEditing("zaterdagochtend")
+        replaceText(with: "zondagochtend\n")
+        XCTAssertTrue(word("zondagochtend").waitForExistence(timeout: Self.timeout), "The page wasn't updated")
     }
 
     @MainActor
     func testCancelKeepsTheOriginal() {
-        startEditing("markt")
-        replaceText(with: "iets anders")
+        startEditing("zaterdagochtend")
+        replaceText(with: "iets")
         app.buttons["editCancel"].firstMatch.tap()
         XCTAssertFalse(editField.exists)
-        assertTranslation("EN(markt)")
-    }
-
-    @MainActor
-    func testStarSavesTheEditedWord() {
-        startEditing("markt")
-        replaceText(with: "markten")
-        app.buttons["editDone"].firstMatch.tap()
-        assertTranslation("EN(markten)")
-        saveButton.tap()
-        XCTAssertTrue(unsaveButton.waitForExistence(timeout: Self.timeout))
-        openSidebarItem("Study List")
-        XCTAssertTrue(app.staticTexts["markten"].waitForExistence(timeout: Self.timeout))
+        assertTranslation("EN(zaterdagochtend)")
+        XCTAssertTrue(word("zaterdagochtend").exists)
+        XCTAssertFalse(word("iets").exists)
     }
 
     @MainActor

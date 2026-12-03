@@ -112,6 +112,7 @@ private struct StoryList: View {
     }
 
     private func delete(_ story: Story) {
+        story.deletePhotos()
         modelContext.delete(story)
     }
 }

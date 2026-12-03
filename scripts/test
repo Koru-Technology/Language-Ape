@@ -30,7 +30,9 @@ RESULTS="$ROOT/build/test-results"
 ONLY=()
 SIGNING=()
 if [[ ${ADHOC_SIGNING:-0} == 1 ]]; then
-  SIGNING=(CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
+  # No team, so no iCloud: sign without iCloud entitlements and keep the library local.
+  SIGNING=(CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+           LANGUAGE_APE_ENTITLEMENTS=LanguageApe/LanguageApe-Local.entitlements CLOUDKIT_CONTAINER=)
 else
   SIGNING=(-allowProvisioningUpdates)
 fi

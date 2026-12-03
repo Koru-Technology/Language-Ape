@@ -8,10 +8,10 @@ struct StoryRow: View {
 
     /// "Page 2 of 5" once a multi-page story has been opened, otherwise the page count.
     private var pagesText: String {
-        if alwaysShowsProgress || (story.pages.count > 1 && story.lastOpenedAt != nil) {
+        if alwaysShowsProgress || (story.pageCount > 1 && story.lastOpenedAt != nil) {
             return story.readingProgress
         }
-        return story.pages.count == 1 ? "1 page" : "\(story.pages.count) pages"
+        return story.pageCount == 1 ? "1 page" : "\(story.pageCount) pages"
     }
 
     var body: some View {

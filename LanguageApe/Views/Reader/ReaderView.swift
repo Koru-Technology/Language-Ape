@@ -219,7 +219,7 @@ struct ReaderView: View {
                                    onToggleSeparable: model.toggleSeparableReading,
                                    onToggleIdiom: model.toggleIdiomReading,
                                    onReveal: model.revealTranslation,
-                                   onEdit: model.editSource,
+                                   onEdit: model.replaceSelection(with:),
                                    onCancelEdit: model.cancelEditingLine)
             }
             .transition(.opacity)
@@ -382,7 +382,7 @@ struct ReaderView: View {
                 Button { showPageEditor = true } label: {
                     Label("Edit Pages", systemImage: "doc.text.magnifyingglass")
                 }
-                .disabled(story.pages.isEmpty)
+                .disabled(story.pageCount == 0)
                 // Edit the selected word or phrase in the popover (what's translated and saved).
                 Button(action: model.beginEditingLine) {
                     Label("Edit Line", systemImage: "pencil")

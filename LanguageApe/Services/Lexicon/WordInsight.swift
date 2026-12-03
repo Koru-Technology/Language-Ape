@@ -63,9 +63,6 @@ nonisolated struct WordInsight: Sendable, Hashable {
     /// Multi-word selections: separable verbs inside the selection (the idiom has its own line).
     var keyPhrases: [KeyPhrase] = []
 
-    /// True when the learner typed the word with the popover's pencil, rather than selecting it on the page.
-    var isTyped = false
-
     /// Whether there's anything to show.
     var isEmpty: Bool {
         entry == nil && separable == nil && compound == nil && articles.isEmpty && idiom == nil && keyPhrases.isEmpty
@@ -165,30 +162,6 @@ nonisolated struct WordInsightBuilder: Sendable {
     /// The idiom overlapping `range` (a tapped word or a dragged phrase).
     static func findIdiom(_ range: ClosedRange<Int>, in page: ReaderPage, lexicon: any Lexicon) -> IdiomMatch? {
         IdiomDetector.match(for: range, in: page, lexicon: lexicon)
-    }
-
-    /// The insight for text the learner typed with the popover's pencil: the lexicon entry for a
-    /// single word (or its compound parts), no page context. Phrases get an empty, typed insight.
-    func insight(forTyped text: String) -> WordInsight {
-        var insight = WordInsight(word: text)
-        insight.isTyped = true
-        guard !text.contains(where: \.isWhitespace) else { return insight }
-        if let best = Self.bestAnalysis(lexicon.analyses(of: text), determiner: nil) {
-            insight.entry = best.entry
-            insight.features = best.features
-            insight.articles = best.entry.articles
-        } else if let split = splitCompound(text, lexicon), split.parts.count > 1 {
-            insight.compound = split
-            if let head = split.head, head.pos == .noun, !head.articles.isEmpty {
-                insight.articles = head.articles
-                insight.articleIsGuess = true
-            }
-        }
-        if insight.entry?.pos == .noun || (insight.entry == nil && !insight.articles.isEmpty) {
-            insight.hint = Self.hint(for: insight.entry?.lemma ?? text, articles: insight.articles,
-                                     rules: lexicon.articleRules)
-        }
-        return insight
     }
 
     /// The insight for a selected token range. A single word gets the full insight; a multi-word

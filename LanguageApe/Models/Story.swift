@@ -18,8 +18,10 @@ final class Story {
     /// global setting. See `ReaderAppearance.resolve`.
     var themeOverride: String?
     var fontOverride: String?
+    /// Optional because iCloud sync requires every relationship to be. Use `sortedPages`, `pageCount`
+    /// and the page methods below rather than reading this directly.
     @Relationship(deleteRule: .cascade, inverse: \StoryPage.story)
-    var pages: [StoryPage] = []
+    var pages: [StoryPage]? = []
 
     init(title: String, pages: [StoryPage] = []) {
         self.title = title
@@ -30,18 +32,20 @@ final class Story {
     // MARK: - Reading position
 
     /// `lastPageIndex`, clamped to the pages that exist now (pages can be deleted).
-    var resumePageIndex: Int { min(max(lastPageIndex, 0), max(pages.count - 1, 0)) }
+    var resumePageIndex: Int { min(max(lastPageIndex, 0), max(pageCount - 1, 0)) }
 
     /// "Page 2 of 5", for the library.
-    var readingProgress: String { "Page \(resumePageIndex + 1) of \(max(pages.count, 1))" }
+    var readingProgress: String { "Page \(resumePageIndex + 1) of \(max(pageCount, 1))" }
+
+    var pageCount: Int { pages?.count ?? 0 }
 
     /// The story to offer under "Continue Reading": the most recently opened one with pages.
     static func continueReading(in stories: [Story]) -> Story? {
-        stories.filter { $0.lastOpenedAt != nil && !$0.pages.isEmpty }
+        stories.filter { $0.lastOpenedAt != nil && $0.pageCount > 0 }
             .max { ($0.lastOpenedAt ?? .distantPast) < ($1.lastOpenedAt ?? .distantPast) }
     }
 
-    var sortedPages: [StoryPage] { pages.sorted { $0.index < $1.index } }
+    var sortedPages: [StoryPage] { (pages ?? []).sorted { $0.index < $1.index } }
 
     /// Short preview of the first page.
     var preview: String {
@@ -50,8 +54,9 @@ final class Story {
     }
 
     func appendPage(text: String, imageData: Data?) {
-        let next = (pages.map(\.index).max() ?? -1) + 1
-        pages.append(StoryPage(index: next, text: text, imageData: imageData))
+        let next = ((pages ?? []).map(\.index).max() ?? -1) + 1
+        let page = StoryPage(index: next, text: text, imageData: imageData)
+        pages = (pages ?? []) + [page]
     }
 
     // MARK: - Page editing
@@ -66,15 +71,21 @@ final class Story {
     /// Delete one page and close the gap so indexes stay 0…n-1.
     func deletePage(_ page: StoryPage) {
         let remaining = sortedPages.filter { $0 !== page }
-        pages.removeAll { $0 === page }
+        pages?.removeAll { $0 === page }
+        PageImageStore.shared.delete(for: page.id)
         page.modelContext?.delete(page)
         Self.reindex(remaining)
     }
 
     /// Replace a page's text (paragraphs separated by a blank line), trimming outer whitespace.
     func updateText(of page: StoryPage, to text: String) {
-        guard pages.contains(where: { $0 === page }) else { return }
+        guard (pages ?? []).contains(where: { $0 === page }) else { return }
         page.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Remove this story's photo files; call before deleting the story (pages cascade).
+    func deletePhotos() {
+        for page in pages ?? [] { PageImageStore.shared.delete(for: page.id) }
     }
 
     private static func reindex(_ ordered: [StoryPage]) {
@@ -86,16 +97,25 @@ final class Story {
 
 @Model
 final class StoryPage {
+    /// Names the page's photo file in `PageImageStore`.
+    var id: UUID = UUID()
     var index: Int = 0
     /// Paragraphs separated by a blank line.
     var text: String = ""
-    @Attribute(.externalStorage) var imageData: Data?
     var story: Story?
 
     init(index: Int, text: String, imageData: Data? = nil) {
+        self.id = UUID()
         self.index = index
         self.text = text
-        self.imageData = imageData
+        if let imageData { PageImageStore.shared.save(imageData, for: id) }
+    }
+
+    /// The original photo. Kept on this device only (see `PageImageStore`), so pages synced from
+    /// another device have none.
+    var imageData: Data? {
+        get { PageImageStore.shared.data(for: id) }
+        set { PageImageStore.shared.save(newValue, for: id) }
     }
 
     var paragraphs: [String] {

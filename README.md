@@ -29,6 +29,15 @@ scripts/test device       # everything on a connected iPhone, including real tra
 
 See [TESTING.md](TESTING.md) for the test layers and how to add tests.
 
+## iCloud sync
+Stories, the Study List and the reading settings sync through the user's own iCloud account (CloudKit
+container `iCloud.technology.koru.language-ape`). Page photos stay on the device that scanned them.
+Builds signed without a team (`ADHOC_SIGNING=1`, CI) leave sync off.
+
+Before the first TestFlight or App Store build, deploy the CloudKit schema to production in the
+[CloudKit Console](https://icloud.developer.apple.com/) (Schema › Deploy Schema Changes). After that,
+model changes must be additive only; see CONVENTIONS.md.
+
 ## Project layout
 
 ```

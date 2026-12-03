@@ -59,7 +59,19 @@ struct SettingsView: View {
                 Section("Preview") {
                     preview
                 }
+
+                Section {
+                    LabeledContent("iCloud Sync") {
+                        Text(syncStatusText)
+                    }
+                    .accessibilityIdentifier("iCloudStatus")
+                } header: {
+                    Text("iCloud")
+                } footer: {
+                    Text("Stories, your study list and these settings sync between your devices through your own iCloud account. Text size and page photos stay on each device.")
+                }
             }
+            .task { syncStatus = await CloudSync.status() }
             .formStyle(.grouped)
             .navigationTitle("Settings")
             #if os(iOS)
@@ -91,4 +103,16 @@ struct SettingsView: View {
     }
 
     @Environment(\.colorScheme) private var systemScheme
+    @State private var syncStatus = CloudSync.Status.checking
+
+    private var syncStatusText: String {
+        switch syncStatus {
+        case .unavailable: "Not available in this build"
+        case .checking: "Checking…"
+        case .syncing: "On"
+        case .signedOut: "Sign in to iCloud to sync"
+        case .restricted: "Restricted on this device"
+        case .error(let message): message
+        }
+    }
 }
