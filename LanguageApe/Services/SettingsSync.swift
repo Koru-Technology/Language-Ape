@@ -9,7 +9,8 @@ protocol KeyValueStore: AnyObject {
 
 extension NSUbiquitousKeyValueStore: KeyValueStore {}
 
-/// Syncs the global reading settings (theme, font, what a tap shows) through iCloud key-value storage.
+/// Syncs the global reading settings (theme, font, what a tap shows, when a word counts as known)
+/// through iCloud key-value storage.
 /// Text size stays per device: what reads well on a Mac is too big on an iPhone.
 ///
 /// Settings live in UserDefaults (where `@AppStorage` reads them); this mirrors the synced keys both
@@ -17,7 +18,8 @@ extension NSUbiquitousKeyValueStore: KeyValueStore {}
 /// settings; otherwise this device's are uploaded.
 @MainActor
 final class SettingsSync {
-    static let syncedKeys = [ReaderAppearance.Key.theme, ReaderAppearance.Key.font, PopoverRevealMode.key]
+    static let syncedKeys = [ReaderAppearance.Key.theme, ReaderAppearance.Key.font, PopoverRevealMode.key,
+                             KnownWords.thresholdKey]
 
     private let defaults: UserDefaults
     private let cloud: any KeyValueStore
@@ -62,14 +64,23 @@ final class SettingsSync {
     }
 
     private func pull(_ key: String) {
-        let value = cloud.object(forKey: key) as? String
-        guard value != defaults.string(forKey: key) else { return }
+        let value = cloud.object(forKey: key)
+        guard !Self.same(value, defaults.object(forKey: key)) else { return }
         defaults.set(value, forKey: key)
     }
 
     private func push(_ key: String) {
-        let value = defaults.string(forKey: key)
-        guard value != cloud.object(forKey: key) as? String else { return }
+        let value = defaults.object(forKey: key)
+        guard !Self.same(value, cloud.object(forKey: key)) else { return }
         cloud.set(value, forKey: key)
+    }
+
+    /// Property-list values (strings, numbers) compared by value, so a setting doesn't echo back.
+    private static func same(_ a: Any?, _ b: Any?) -> Bool {
+        switch (a as? NSObject, b as? NSObject) {
+        case (nil, nil): true
+        case let (a?, b?): a.isEqual(b)
+        default: false
+        }
     }
 }

@@ -41,6 +41,10 @@ enum LibraryDeduplicator {
             survivor.pageIndex = other.pageIndex
             survivor.paragraphIndex = other.paragraphIndex
         }
+        if survivor.knownOverride == nil { survivor.knownOverride = other.knownOverride }
+        if survivor.ankiIntervalDays == nil { survivor.ankiIntervalDays = other.ankiIntervalDays }
+        // Not `ankiSnapshot`: the other word's Anki note still names the other word's id. `AnkiSync`
+        // adopts that note for the survivor by term (see `AnkiSyncPlanner`).
     }
 }
 

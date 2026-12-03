@@ -2,9 +2,9 @@ import Foundation
 import SwiftData
 
 extension ModelContainer {
-    /// Every SwiftData model in the app (`SchemaV3`). Add new models there, and change models only
+    /// Every SwiftData model in the app (`SchemaV4`). Add new models there, and change models only
     /// in ways iCloud sync allows; `CloudKitSchemaTests` checks.
-    static let languageApeSchema = Schema(versionedSchema: SchemaV3.self)
+    static let languageApeSchema = Schema(versionedSchema: SchemaV4.self)
 
     /// Where SwiftData has always kept the library.
     static var defaultStoreURL: URL { URL.applicationSupportDirectory.appending(path: "default.store") }
@@ -29,10 +29,12 @@ extension ModelContainer {
         return container
     }
 
-    /// Bring a library saved by an older version up to `SchemaV3`, on a local-only container.
+    /// Bring a library saved before iCloud sync up to date, on a local-only container.
     ///
     /// Runs once per store: a marker file beside it records that it's current. That matters because
     /// reopening a store that has synced without CloudKit makes Core Data treat it as read-only.
+    /// The marker's name dates from `SchemaV3`, the first synced layout; later, additive versions
+    /// are migrated by the syncing container itself (see `LibraryMigrationPlan`).
     static func migrateIfNeeded(storeURL: URL) throws {
         guard FileManager.default.fileExists(atPath: storeURL.path),
               !FileManager.default.fileExists(atPath: migratedMarker(for: storeURL).path)

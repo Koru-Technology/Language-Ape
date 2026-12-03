@@ -16,6 +16,7 @@ struct ReaderView: View {
     @AppStorage(ReaderAppearance.Key.theme) private var globalTheme = ReaderAppearance.defaultTheme.rawValue
     @AppStorage(ReaderAppearance.Key.font) private var globalFont = ReaderAppearance.defaultFont.rawValue
     @AppStorage(PopoverRevealMode.key) private var revealMode = PopoverRevealMode.default.rawValue
+    @AppStorage(KnownWords.thresholdKey) private var knownThreshold = KnownWords.defaultThreshold
 
     @State private var model: ReaderModel
     @State private var showOriginal = false
@@ -55,6 +56,12 @@ struct ReaderView: View {
 
     private var savedKeys: Set<String> { Set(savedWords.map(\.key)) }
 
+    /// The study-list words still being learned: the ones the page highlights. Known words read as
+    /// plain text and count as understood in Comprehension (the star still shows them as saved).
+    private var learningTerms: [SavedTerm] {
+        savedWords.filter { !$0.isKnown(thresholdDays: knownThreshold) }.map(\.savedTerm)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             readerContent
@@ -80,7 +87,7 @@ struct ReaderView: View {
         }
         .onChange(of: appearance.theme) { _, theme in appState.activeReaderTheme = theme }
         .onChange(of: pageKey, initial: true) { model.rebuildPage() }
-        .onChange(of: savedWords.map(\.savedTerm), initial: true) { _, terms in model.updateSavedTerms(terms) }
+        .onChange(of: learningTerms, initial: true) { _, terms in model.updateSavedTerms(terms) }
         .onChange(of: pages.count) { old, new in model.pageCountChanged(from: old, to: new) }
         .onChange(of: fontSize) { model.closeCard() }
         .onChange(of: revealMode, initial: true) { _, mode in

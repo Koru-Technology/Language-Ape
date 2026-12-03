@@ -19,7 +19,7 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 - `AppState` takes its dependencies in `init` (UserDefaults, pack status provider, translator factory).
   Don't reach for `UserDefaults.standard` or `LanguageAvailability` elsewhere.
 - Persistence: SwiftData models `Story`, `StoryPage`, `SavedWord` only, listed in the current
-  `VersionedSchema` (`SchemaV3`, exposed as `ModelContainer.languageApeSchema`; add new models there). Use `@Query` in views and
+  `VersionedSchema` (`SchemaV4`, exposed as `ModelContainer.languageApeSchema`; add new models there). Use `@Query` in views and
   `@Environment(\.modelContext)` for writes. `Story` and `SavedWord` keep a
   `languageCode` that is always "nl"; queries filter on `languageCode == "nl"` so rows from the old
   multi-language app stay hidden.
@@ -32,7 +32,10 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
   - every property has a default value or is optional; no `@Attribute(.unique)`; every relationship is
     optional (`Story.pages` is `[StoryPage]?`; read it through `sortedPages` and `pageCount`);
   - schema changes add a new `VersionedSchema` and a stage in `LibraryMigrationPlan`
-    (`Models/Migration/`); `SchemaV1`/`SchemaV2` are frozen snapshots of older libraries;
+    (`Models/Migration/`); `SchemaV1`–`SchemaV3` are frozen snapshots of older libraries. A library
+    already on V3 or later may have synced, so it's never reopened without CloudKit: keep later
+    stages lightweight (SwiftData then migrates it as the syncing container opens it), and add a
+    test that opens a store marked `.schema-v3` (see `SchemaV4MigrationTests`);
   - once the CloudKit schema is deployed to production, changes are additive only: never rename or
     remove a property.
 - Uniqueness is enforced in code: `SavedWord.upsert` reuses a row with the same `key`, and
@@ -41,8 +44,19 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
 - Page photos never sync: they're files in `PageImageStore`, named by `StoryPage.id`, behind the computed
   `StoryPage.imageData`. Delete pages with `Story.deletePage(_:)` and call `Story.deletePhotos()` before
   deleting a story.
-- Synced settings: `SettingsSync.syncedKeys` (theme, font, reveal mode) go through iCloud key-value
-  storage; text size stays per device. Add a setting there only if it makes sense on every device.
+- Synced settings: `SettingsSync.syncedKeys` (theme, font, reveal mode, known threshold) go through
+  iCloud key-value storage; text size and the Anki settings stay per device. Add a setting there only if
+  it makes sense on every device.
+- Known words: ask `SavedWord.isKnown(thresholdDays:)` (the learner's `knownOverride`, else Anki's
+  `ankiIntervalDays` against `KnownWords.thresholdKey`). The reader highlights only words that aren't
+  known (`ReaderView.learningTerms`), so Comprehension counts known words as understood.
+- **Anki sync** (`Services/Anki/`, Mac only, through the AnkiConnect add-on). `AnkiSync` reads both sides,
+  `AnkiSyncPlanner` (pure) decides, `AnkiSync` applies; test new rules in `AnkiSyncPlannerTests` and
+  round trips with `FakeAnkiClient`. Notes and words are joined by the note's `LanguageApeID` field
+  (`SavedWord.id`). Only `AnkiSync` writes `ankiSnapshot` and `ankiIntervalDays`. The note type
+  "Language Ape (Dutch)" is in learners' collections: only add fields (`AnkiSync` adds missing ones to an
+  existing note type) and never rename, reorder or remove one. Deleting
+  a word suspends its cards and tags the note `language-ape-removed`; the app never deletes Anki notes.
 - Reading position: `Story.lastPageIndex` / `lastParagraphIndex`, maintained by `ReaderModel`
   (`topParagraph`). `Story.continueReading(in:)` picks the story for the library's Continue Reading section.
 - Onboarding: `AppState.hasSeenOnboarding`, `shouldShowOnboarding`, `showTips()`, `finishOnboarding()`.

@@ -37,6 +37,7 @@ class UITestCase: XCTestCase {
                    translation: Translation = .ok, seed: Bool = true,
                    onboarding: Bool = false,
                    revealHidden: Bool = false,
+                   studyWords: Bool = false,
                    arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"] + arguments
@@ -46,6 +47,7 @@ class UITestCase: XCTestCase {
             "UITEST_SEED": seed ? "samples" : "empty",
             "UITEST_ONBOARDING": onboarding ? "show" : "skip",
             "UITEST_REVEAL": revealHidden ? "hidden" : "immediate",
+            "UITEST_WORDS": studyWords ? "progress" : "none",
         ]
         app.launch()
         self.app = app

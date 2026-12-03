@@ -26,6 +26,16 @@ final class SavedWord {
     /// finds the context sentence instead.
     var pageIndex: Int?
     var paragraphIndex: Int?
+    /// The learner's own "Mark as Known" (true) or "Back to Learning" (false); nil follows Anki's
+    /// review progress. See `isKnown(thresholdDays:)`.
+    var knownOverride: Bool?
+    /// The longest interval among the word's Anki cards, in days, as of the last Anki sync. Nil
+    /// when the word isn't in Anki or hasn't been reviewed there.
+    var ankiIntervalDays: Int?
+    /// The word's Anki note fields as both sides last agreed, as JSON (`AnkiNoteFormat.Fields`):
+    /// the base for merging edits made on either side. Empty when the word has never been synced.
+    /// Written only by `AnkiSync`.
+    var ankiSnapshot: String = ""
 
     init(term: String, translation: String, context: String, storyID: UUID?) {
         self.id = UUID()
@@ -46,6 +56,13 @@ final class SavedWord {
     var dictionaryForm: String? {
         let form = lemma.trimmingCharacters(in: .whitespaces)
         return form.isEmpty || form == term.lowercased() ? nil : form
+    }
+
+    /// Whether the learner knows this word: their own choice if they made one, otherwise whether
+    /// Anki's interval has reached `thresholdDays`. Known words aren't highlighted in the reader and
+    /// count as understood.
+    func isKnown(thresholdDays: Int) -> Bool {
+        KnownWords.isKnown(override: knownOverride, intervalDays: ankiIntervalDays, thresholdDays: thresholdDays)
     }
 
     static func makeKey(term: String) -> String {

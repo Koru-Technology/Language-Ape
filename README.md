@@ -38,12 +38,23 @@ Before the first TestFlight or App Store build, deploy the CloudKit schema to pr
 [CloudKit Console](https://icloud.developer.apple.com/) (Schema › Deploy Schema Changes). After that,
 model changes must be additive only; see CONVENTIONS.md.
 
+## Anki sync
+The Mac app keeps the Study List and an Anki deck in step (Settings › Anki). Saved words become notes
+of a "Language Ape (Dutch)" note type, translation and note edits go both ways, deletions go both
+ways (a word deleted in the app suspends its cards rather than deleting them), and words that Anki
+schedules 21 or more days apart count as known: they stop being highlighted while reading. Words
+saved on an iPhone reach Anki through iCloud and the Mac.
+
+It needs Anki desktop open on the Mac with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159)
+add-on (Tools › Add-ons › Get Add-ons, code `2055492159`). AnkiMobile gets the cards through AnkiWeb.
+If AnkiConnect has an API key set, enter it under Settings › Anki › AnkiConnect.
+
 ## Project layout
 
 ```
 LanguageApe/
   Models/      SwiftData models: Story, StoryPage, SavedWord, plus Dutch (language constants)
-  Services/    OCR, tokenizing, Dutch word forms, translation, speech, app state
+  Services/    OCR, tokenizing, Dutch word forms, translation, speech, app state, iCloud and Anki sync
   Views/       Library, Capture, Reader, Vocabulary, Onboarding, Setup (Dutch pack download)
   Support/     Cross-platform helpers
 LanguageApeTests/              Fast unit tests (Swift Testing)

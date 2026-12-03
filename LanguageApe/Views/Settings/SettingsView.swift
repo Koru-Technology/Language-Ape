@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(ReaderAppearance.Key.font) private var font = ReaderAppearance.defaultFont.rawValue
     @AppStorage(ReaderAppearance.Key.fontSize) private var fontSize = ReaderView.defaultFontSize
     @AppStorage(PopoverRevealMode.key) private var revealMode = PopoverRevealMode.default.rawValue
+    @AppStorage(KnownWords.thresholdKey) private var knownThreshold = KnownWords.defaultThreshold
 
     private var appearance: ReaderAppearance {
         ReaderAppearance.resolve(globalTheme: theme, globalFont: font, storyTheme: nil, storyFont: nil)
@@ -55,6 +56,20 @@ struct SettingsView: View {
                 } footer: {
                     Text("Hiding the translation lets you try to recall the meaning first. Tap the book to see it, or the star to add the word to your study list.")
                 }
+
+                Section {
+                    LabeledContent("Known After") {
+                        Stepper("\(knownThreshold) days", value: $knownThreshold, in: KnownWords.thresholdRange)
+                            .fixedSize()
+                    }
+                    .accessibilityIdentifier("knownThreshold")
+                } header: {
+                    Text("Study List")
+                } footer: {
+                    Text("A word counts as known once Anki schedules it this many days apart. Known words aren't highlighted while reading. You can also mark a word as known yourself in the Study List.")
+                }
+
+                AnkiSettingsSection()
 
                 Section("Preview") {
                     preview

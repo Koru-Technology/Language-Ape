@@ -7,6 +7,8 @@ struct LanguageApeApp: App {
     private let container: ModelContainer
     private let maintenance: LibraryMaintenance
     private let settingsSync: SettingsSync?
+    /// Runs on the Mac only (Anki desktop and AnkiConnect live there); see `AnkiSync`.
+    private let ankiSync: AnkiSync
 
     init() {
         #if DEBUG
@@ -16,6 +18,7 @@ struct LanguageApeApp: App {
             container = Self.makeContainer { try testing.makeContainer() }
             maintenance = LibraryMaintenance(container: container)
             settingsSync = nil
+            ankiSync = AnkiSync(container: container)
             return
         }
         #endif
@@ -24,9 +27,13 @@ struct LanguageApeApp: App {
         container = Self.makeContainer { try ModelContainer.languageApe(inMemory: RuntimeMode.isHostingUnitTests) }
         maintenance = LibraryMaintenance(container: container)
         settingsSync = CloudSync.isEnabled ? SettingsSync() : nil
+        ankiSync = AnkiSync(container: container)
         if !RuntimeMode.isHostingUnitTests {
             maintenance.start()
             settingsSync?.start()
+            #if os(macOS)
+            ankiSync.start()
+            #endif
         }
     }
 
@@ -34,6 +41,7 @@ struct LanguageApeApp: App {
         WindowGroup {
             RootView()
                 .environment(appState)
+                .environment(ankiSync)
         }
         .modelContainer(container)
         .commands { LanguageApeCommands(appState: appState) }
@@ -44,6 +52,7 @@ struct LanguageApeApp: App {
         .windowResizability(.contentSize)
         Settings {
             SettingsView()
+                .environment(ankiSync)
         }
         #endif
     }

@@ -16,6 +16,8 @@ import UIKit
 /// - `UITEST_ONBOARDING`: `skip` (default, marks the first-run tips as seen) or `show`.
 /// - `UITEST_REVEAL`: `immediate` (default, the popover shows the translation right away) or `hidden`
 ///   (star and book button only until the book is tapped).
+/// - `UITEST_WORDS`: `none` (default) or `progress`: a Study List with "fiets", known from Anki
+///   (30-day interval), and "strand", still being learned (3 days).
 ///
 /// Data is in memory and settings live in a throwaway defaults suite, so the user's library on a
 /// real device is never touched. Compiled into Debug builds only.
@@ -30,6 +32,7 @@ struct UITestingConfiguration {
     var seedSamples: Bool
     var showOnboarding = false
     var revealMode: PopoverRevealMode = .immediate
+    var seedStudyProgress = false
 
     static var current: UITestingConfiguration? {
         let process = ProcessInfo.processInfo
@@ -45,7 +48,8 @@ struct UITestingConfiguration {
             translation: env["UITEST_TRANSLATION"].flatMap(Translation.init) ?? .ok,
             seedSamples: env["UITEST_SEED"] != "empty",
             showOnboarding: env["UITEST_ONBOARDING"] == "show",
-            revealMode: env["UITEST_REVEAL"].flatMap(PopoverRevealMode.init(rawValue:)) ?? .immediate)
+            revealMode: env["UITEST_REVEAL"].flatMap(PopoverRevealMode.init(rawValue:)) ?? .immediate,
+            seedStudyProgress: env["UITEST_WORDS"] == "progress")
     }
 
     func makeAppState() -> AppState {
@@ -68,8 +72,16 @@ struct UITestingConfiguration {
 
     func makeContainer() throws -> ModelContainer {
         let container = try ModelContainer.languageApe(inMemory: true)
-        guard seedSamples else { return container }
         let context = container.mainContext
+        if seedStudyProgress {
+            for (term, translation, interval) in [("fiets", "bike", 30), ("strand", "beach", 3)] {
+                let word = SavedWord(term: term, translation: translation, context: "", storyID: nil)
+                word.ankiIntervalDays = interval
+                context.insert(word)
+            }
+            try context.save()
+        }
+        guard seedSamples else { return container }
         for (offset, sample) in SampleStories.all.enumerated() {
             let story = Story(title: sample.title)
             story.createdAt = Date.now.addingTimeInterval(-Double(offset))   // first sample is newest
@@ -103,7 +115,7 @@ struct UITestingConfiguration {
 
     func applyGlobalSettings() {
         // Appearance settings live in standard defaults (@AppStorage); start every UI test from the defaults.
-        for key in [ReaderAppearance.Key.theme, ReaderAppearance.Key.font] {
+        for key in [ReaderAppearance.Key.theme, ReaderAppearance.Key.font, KnownWords.thresholdKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         UserDefaults.standard.set(revealMode.rawValue, forKey: PopoverRevealMode.key)

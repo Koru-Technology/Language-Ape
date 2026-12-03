@@ -34,6 +34,12 @@ framework doesn't work there) and for any language whose pack isn't installed in
 them on a Mac, install Dutch in System Settings › General › Language & Region ›
 Translation Languages. The skips are listed in the output ("was cancelled").
 
+**The live Anki test** (`AnkiConnectLiveTests`) is opt-in, because it writes to your Anki collection.
+With Anki and AnkiConnect open on the Mac, run
+`TEST_RUNNER_ANKI_LIVE_TEST=1 scripts/test integration --only LanguageApeIntegrationTests/AnkiConnectLiveTests`.
+It uses its own "Language Ape Test" note type and deck, never the app's, and deletes its notes and
+deck afterwards (AnkiConnect can't delete note types, so an empty one stays).
+
 ## Lexicon accuracy
 
 The integration tests measure the Dutch lexicon against UD Dutch-Alpino's gold annotations
@@ -73,6 +79,10 @@ Simulator, for every push to `main` and every pull request. CI has no signing te
   Tests and UI-testing mode never sync, and page photos go to a temporary folder.
 - **Migration fixture.** `LanguageApeTests/Fixtures/library-v1` is a library written by the pre-iCloud
   app; `LibraryMigrationTests` migrates a copy. Keep it: it proves real users' libraries still open.
+- **`AnkiClient` protocol.** `AnkiSync` gets its AnkiConnect client from a factory. Tests use
+  `FakeAnkiClient` (`LanguageApeTests/Support`), an in-memory collection with helpers that act as the
+  learner in Anki (`edit`, `review`, `delete`, `addByHand`); `AnkiSyncTests` runs whole syncs against
+  it. The rules themselves are pure (`AnkiSyncPlanner`) and tested case by case in `AnkiSyncPlannerTests`.
 - **Logic outside views.** `ReaderModel` (reader behavior), `SelectionModel`, `ReaderPage`,
   `PageImport` and `PageCleaner` are plain types. Unit tests drive `ReaderModel` with synthetic word
   frames instead of real gestures.
@@ -86,6 +96,7 @@ Simulator, for every push to `main` and every pull request. CI has no signing te
   | `UITEST_SEED` | `samples` (the Dutch sample stories plus a two-page story whose first page has a placeholder photo), `empty` | `samples` |
   | `UITEST_ONBOARDING` | `skip` (tips already seen), `show` (first-run tips appear) | `skip` |
   | `UITEST_REVEAL` | `immediate` (translation shows on tap), `hidden` (star and book button until the book is tapped) | `immediate` |
+  | `UITEST_WORDS` | `none`, `progress` (a Study List with "fiets", known from Anki, and "strand", still being learned) | `none` |
 
   Data is in memory, settings go to a throwaway defaults suite, and animations are off on iOS.
 - **Accessibility hooks.** The popover is `translationPopover`, the translated text is
