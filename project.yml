@@ -20,6 +20,8 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: LanguageApe
+        # Notes for contributors; a second README.md in the bundle would clash with the lexicon's.
+        excludes: ["Resources/Readability/README.md"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: technology.koru.language-ape
