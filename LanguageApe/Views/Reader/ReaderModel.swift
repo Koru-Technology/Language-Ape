@@ -343,7 +343,21 @@ final class ReaderModel {
         }
     }
 
-    /// The popover's pencil: translate `text` instead of the selection, e.g. to fix an OCR error or
+    /// Whether Edit Line can start: something is selected and its popover is showing.
+    var canEditLine: Bool { card != nil && selection?.selection != nil && card?.phase != .selecting }
+
+    /// The … menu's Edit Line: open the popover's text field for the selected word or phrase.
+    func beginEditingLine() {
+        guard canEditLine else { return }
+        card?.isEditing = true
+    }
+
+    /// Close Edit Line without changing anything.
+    func cancelEditingLine() {
+        card?.isEditing = false
+    }
+
+    /// Edit Line's Done: translate `text` instead of the selection, e.g. to fix an OCR error or
     /// type the dictionary form. The star then saves `text`, with the original sentence as context.
     func editSource(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

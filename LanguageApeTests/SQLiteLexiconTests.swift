@@ -255,4 +255,21 @@ struct SQLiteLexiconTests {
         #expect(lexicon.idioms(containing: "tuin").map(\.phrase).contains("om de tuin leiden"))
         #expect(lexicon.idioms(containing: "munt").map(\.phrase).contains("munt slaan uit"))
     }
+
+    /// The file under an open connection is replaced (the Simulator does this to installed apps):
+    /// lookups must recover by reopening, not report every word as unknown.
+    @Test func recoversWhenTheFileIsReplaced() throws {
+        let (lexicon, url) = try makeLexicon()
+        let before = lexicon.analyses(of: "huizen")
+        #expect(!before.isEmpty)
+
+        // Replace the file with an identical copy (a new inode at the same path).
+        let copy = url.deletingLastPathComponent().appending(path: "replacement.sqlite")
+        try FileManager.default.copyItem(at: url, to: copy)
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: copy)
+
+        // A word not yet cached forces a real query on the old connection.
+        #expect(!lexicon.analyses(of: "huis").isEmpty, "Lookups recover after the file is replaced")
+        #expect(lexicon.entries(lemma: "huis").first?.lemma == "huis")
+    }
 }

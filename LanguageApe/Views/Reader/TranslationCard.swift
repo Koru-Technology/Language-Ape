@@ -26,8 +26,10 @@ struct TranslationCardContent: Equatable {
     var insight: WordInsight? = nil
     /// False while the popover hides the translation behind the book button (`PopoverRevealMode.hidden`).
     var isRevealed = true
-    /// True after the pencil: `source` is text the learner typed, not the selection.
+    /// True after Edit Line: `source` is text the learner typed, not the selection.
     var isEdited = false
+    /// Edit Line is open: the popover shows a text field instead of the translation.
+    var isEditing = false
     /// The star was tapped before the translation arrived; the word is saved when it does.
     var savePending = false
     /// True in the separable-verb reading: `source` is then the infinitive ("opbellen") rather than
@@ -74,10 +76,11 @@ struct TranslationPopover: View {
     var onToggleIdiom: () -> Void = {}
     /// The book button (hidden mode): show the translation and details.
     var onReveal: () -> Void = {}
-    /// The pencil's Done (or Enter): translate the edited word or phrase instead.
+    /// Edit Line's Done (or Enter): translate the edited word or phrase instead.
     var onEdit: (String) -> Void = { _ in }
+    /// Edit Line's cancel (or an unchanged edit).
+    var onCancelEdit: () -> Void = {}
 
-    @State private var isEditing = false
     @State private var draft = ""
     @FocusState private var editorFocused: Bool
 
@@ -85,7 +88,7 @@ struct TranslationPopover: View {
 
     var body: some View {
         Group {
-            if isEditing {
+            if content.isEditing {
                 editor
             } else if content.isRevealed || content.phase == .selecting {
                 revealedBody
@@ -93,7 +96,6 @@ struct TranslationPopover: View {
                 hiddenBody
             }
         }
-        .onChange(of: content.source) { isEditing = false }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -125,7 +127,6 @@ struct TranslationPopover: View {
     private var hiddenBody: some View {
         HStack(spacing: 16) {
             starButton
-            editButton
             Button(action: onReveal) {
                 Label("Show Translation", systemImage: "book")
             }
@@ -145,22 +146,8 @@ struct TranslationPopover: View {
         }
     }
 
-    /// The pencil: edit the word or phrase in place (fix an OCR error, type the dictionary form).
-    private var editButton: some View {
-        Button {
-            draft = content.source
-            isEditing = true
-            editorFocused = true
-        } label: {
-            Label("Edit Word", systemImage: "pencil")
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .imageScale(.large)
-        .accessibilityIdentifier("editButton")
-    }
-
-    /// The pencil's text field: Done or Enter confirms, Escape (Mac) or the cancel button cancels.
+    /// Edit Line's text field (opened from the reader's … menu): Done or Enter confirms, Escape (Mac)
+    /// or the cancel button cancels.
     private var editor: some View {
         HStack(spacing: 8) {
             TextField("Word or phrase", text: $draft)
@@ -179,9 +166,7 @@ struct TranslationPopover: View {
                 .controlSize(.small)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("editDone")
-            Button {
-                isEditing = false
-            } label: {
+            Button(action: onCancelEdit) {
                 Label("Cancel Editing", systemImage: "xmark.circle.fill")
             }
             .labelStyle(.iconOnly)
@@ -190,13 +175,15 @@ struct TranslationPopover: View {
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("editCancel")
         }
-        .onAppear { editorFocused = true }
+        .onAppear {
+            draft = content.source
+            editorFocused = true
+        }
     }
 
     private func confirmEdit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        isEditing = false
-        guard !text.isEmpty, text != content.source else { return }
+        guard !text.isEmpty, text != content.source else { return onCancelEdit() }
         onEdit(text)
     }
 
@@ -226,9 +213,6 @@ struct TranslationPopover: View {
             }
             HStack(alignment: .center, spacing: 10) {
                 translationView
-                if content.phase != .selecting {
-                    editButton
-                }
                 if content.translation != nil || isSaved || content.savePending {
                     starButton
                 }

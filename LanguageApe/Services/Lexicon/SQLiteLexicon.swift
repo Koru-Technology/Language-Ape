@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite3
 
 /// `Lexicon` backed by the bundled, read-only `lexicon.sqlite` (schema: tools/lexicon/schema.sql).
@@ -15,6 +16,8 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    /// The database URI, kept so a broken connection can be reopened.
+    private let uri: String
     private var db: OpaquePointer?
     private var formStatement: OpaquePointer?
     private var lemmaStatement: OpaquePointer?
@@ -48,11 +51,17 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.scheme = "file"
         components?.queryItems = [URLQueryItem(name: "immutable", value: "1")]
-        let uri = components?.string ?? url.absoluteString
+        uri = components?.string ?? url.absoluteString
+        guard openConnection() else { return nil }
+    }
+
+    /// Opens the database and prepares the statements. False if the file isn't a lexicon.
+    private func openConnection() -> Bool {
         let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX
         guard sqlite3_open_v2(uri, &db, flags, nil) == SQLITE_OK else {
             sqlite3_close(db)
-            return nil
+            db = nil
+            return false
         }
         sqlite3_exec(db, "PRAGMA query_only = 1; PRAGMA mmap_size = 268435456;", nil, nil, nil)
         guard
@@ -68,7 +77,8 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
             let inseparable = prepare("SELECT 1 FROM inseparable_verb WHERE lemma = ?1")
         else {
             sqlite3_close(db)
-            return nil
+            db = nil
+            return false
         }
         formStatement = form
         lemmaStatement = lemma
@@ -79,13 +89,25 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
             FROM idiom_key k JOIN idiom i ON i.id = k.idiom_id
             WHERE k.lemma = ?1 ORDER BY i.frequency DESC, i.phrase
             """)
+        return true
     }
 
-    deinit {
+    /// Closes the connection and its statements.
+    private func closeConnection() {
         for statement in [formStatement, lemmaStatement, particleStatement, inseparableStatement, idiomStatement] {
             sqlite3_finalize(statement)
         }
+        formStatement = nil
+        lemmaStatement = nil
+        particleStatement = nil
+        inseparableStatement = nil
+        idiomStatement = nil
         sqlite3_close(db)
+        db = nil
+    }
+
+    deinit {
+        closeConnection()
     }
 
     // MARK: - Lexicon
@@ -97,15 +119,18 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         defer { lock.unlock() }
         if let cached = analysisCache[key] { return cached }
 
-        var result: [Analysis] = []
-        var seen = Set<String>()
-        func add(_ analysis: Analysis) {
-            if seen.insert("\(analysis.entry.id)|\(analysis.features)").inserted { result.append(analysis) }
-        }
-        query(formStatement, bind: [key]) { add(Self.analysis(from: $0)) }
-        // The lemma itself should be in `form` with features "", but don't depend on it.
-        if !result.contains(where: { $0.features.isEmpty }) {
-            query(lemmaStatement, bind: [key, form, form.capitalized]) { add(Self.analysis(from: $0)) }
+        var (result, ok) = withRetry { () -> ([Analysis], Bool) in
+            var result: [Analysis] = []
+            var seen = Set<String>()
+            func add(_ analysis: Analysis) {
+                if seen.insert("\(analysis.entry.id)|\(analysis.features)").inserted { result.append(analysis) }
+            }
+            var ok = query(formStatement, bind: [key]) { add(Self.analysis(from: $0)) }
+            // The lemma itself should be in `form` with features "", but don't depend on it.
+            if !result.contains(where: { $0.features.isEmpty }) {
+                ok = query(lemmaStatement, bind: [key, form, form.capitalized]) { add(Self.analysis(from: $0)) } && ok
+            }
+            return (result, ok)
         }
         // Most frequent entry first; for one entry, the lemma reading before inflected readings.
         result = result.enumerated().sorted { a, b in
@@ -118,6 +143,7 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
             return a.offset < b.offset
         }.map(\.element)
 
+        guard ok else { return result }   // never cache a failed lookup
         if analysisCache.count >= Self.cacheLimit { analysisCache.removeAll(keepingCapacity: true) }
         analysisCache[key] = result
         return result
@@ -130,12 +156,16 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let cached = lemmaCache[key] { return cached }
-        var result: [LexiconEntry] = []
-        query(lemmaStatement, bind: [key, trimmed, key.capitalized]) { row in
-            let entry = Self.entry(from: row, at: 1)
-            if !result.contains(where: { $0.id == entry.id }) { result.append(entry) }
+        var (result, ok) = withRetry { () -> ([LexiconEntry], Bool) in
+            var result: [LexiconEntry] = []
+            let ok = query(lemmaStatement, bind: [key, trimmed, key.capitalized]) { row in
+                let entry = Self.entry(from: row, at: 1)
+                if !result.contains(where: { $0.id == entry.id }) { result.append(entry) }
+            }
+            return (result, ok)
         }
         result.sort { $0.frequency > $1.frequency }
+        guard ok else { return result }
         if lemmaCache.count >= Self.cacheLimit { lemmaCache.removeAll(keepingCapacity: true) }
         lemmaCache[key] = result
         return result
@@ -146,10 +176,14 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let cached = particleCache[key] { return cached }
-        var result: [String] = []
-        query(particleStatement, bind: [key]) { row in
-            if let particle = Self.text(row, 0), !result.contains(particle) { result.append(particle) }
+        let (result, ok) = withRetry { () -> ([String], Bool) in
+            var result: [String] = []
+            let ok = query(particleStatement, bind: [key]) { row in
+                if let particle = Self.text(row, 0), !result.contains(particle) { result.append(particle) }
+            }
+            return (result, ok)
         }
+        guard ok else { return result }
         particleCache[key] = result
         return result
     }
@@ -157,11 +191,12 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
     func isInseparable(_ lemma: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        var found = false
-        query(inseparableStatement, bind: [lemma.lowercased().precomposedStringWithCanonicalMapping]) { _ in
-            found = true
-        }
-        return found
+        let key = lemma.lowercased().precomposedStringWithCanonicalMapping
+        return withRetry { () -> (Bool, Bool) in
+            var found = false
+            let ok = query(inseparableStatement, bind: [key]) { _ in found = true }
+            return (found, ok)
+        }.0
     }
 
     func suffixRules(for form: String) -> [(suffix: String, replacement: String, pos: PartOfSpeech)] {
@@ -228,18 +263,24 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let cached = idiomCache[key] { return cached }
-        var result: [Idiom] = []
-        query(idiomStatement, bind: [key]) { row in
-            result.append(Idiom(
-                id: Int(sqlite3_column_int64(row, 0)),
-                phrase: Self.text(row, 1) ?? "",
-                verbLemma: Self.text(row, 2),
-                words: (Self.text(row, 3) ?? "").split(separator: " ").map(String.init),
-                gloss: Self.text(row, 4) ?? "",
-                frequency: sqlite3_column_double(row, 5),
-                wiktionaryTitle: Self.text(row, 6) ?? ""))
+        // A database without idiom tables has no statement: that's "no idioms", not a failure.
+        guard idiomStatement != nil else { return [] }
+        let (result, ok) = withRetry { () -> ([Idiom], Bool) in
+            var result: [Idiom] = []
+            let ok = query(idiomStatement, bind: [key]) { row in
+                result.append(Idiom(
+                    id: Int(sqlite3_column_int64(row, 0)),
+                    phrase: Self.text(row, 1) ?? "",
+                    verbLemma: Self.text(row, 2),
+                    words: (Self.text(row, 3) ?? "").split(separator: " ").map(String.init),
+                    gloss: Self.text(row, 4) ?? "",
+                    frequency: sqlite3_column_double(row, 5),
+                    wiktionaryTitle: Self.text(row, 6) ?? ""))
+            }
+            return (result, ok)
         }
         if idiomCache.count >= Self.cacheLimit { idiomCache.removeAll(keepingCapacity: true) }
+        guard ok else { return result }
         idiomCache[key] = result
         return result
     }
@@ -268,8 +309,11 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         return statement
     }
 
-    private func query(_ statement: OpaquePointer?, bind values: [String], row: (OpaquePointer) -> Void) {
-        guard let statement else { return }
+    /// Runs a prepared statement. Returns false (and logs) if SQLite reports an error, so callers
+    /// never mistake a failed query for "no results" and cache it.
+    @discardableResult
+    private func query(_ statement: OpaquePointer?, bind values: [String], row: (OpaquePointer) -> Void) -> Bool {
+        guard let statement else { return false }
         defer {
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
@@ -277,8 +321,30 @@ nonisolated final class SQLiteLexicon: Lexicon, @unchecked Sendable {
         for (index, value) in values.enumerated() {
             sqlite3_bind_text(statement, Int32(index + 1), value, -1, Self.transient)
         }
-        while sqlite3_step(statement) == SQLITE_ROW { row(statement) }
+        var code = sqlite3_step(statement)
+        while code == SQLITE_ROW {
+            row(statement)
+            code = sqlite3_step(statement)
+        }
+        guard code == SQLITE_DONE else {
+            Self.log.error("Lexicon query failed (\(code, privacy: .public)): \(String(cString: sqlite3_errmsg(self.db)), privacy: .public)")
+            return false
+        }
+        return true
     }
+
+    /// Runs `body` (one or more queries). If any fails, reopens the connection and runs it once more.
+    /// SQLite reports `SQLITE_IOERR_VNODE` when the file under an open connection is replaced (the
+    /// Simulator does this to installed apps; an app update could too); a fresh connection recovers.
+    private func withRetry<T>(_ body: () -> (T, Bool)) -> (T, Bool) {
+        let first = body()
+        guard !first.1 else { return first }
+        closeConnection()
+        guard openConnection() else { return first }
+        return body()
+    }
+
+    private static let log = Logger(subsystem: "technology.koru.language-ape", category: "lexicon")
 
     /// One-off query for small tables. A missing table (older database) yields no rows.
     private func queryAll(_ sql: String, row: (OpaquePointer) -> Void) {

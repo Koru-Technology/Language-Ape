@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import LanguageApe
 
-/// The popover's pencil: translate and save an edited word or phrase instead of the selection.
+/// Edit Line: translate and save an edited word or phrase instead of the selection.
 struct PopoverEditTests {
     let container: ModelContainer
     init() throws { container = try ModelContainer.languageApe(inMemory: true) }
@@ -91,5 +91,30 @@ struct PopoverEditTests {
         let phrase = builder.insight(forTyped: "het huis")
         #expect(phrase.isTyped)
         #expect(phrase.entry == nil)
+    }
+
+    @Test func editLineNeedsASelection() async throws {
+        let model = model("Hij liep naar de molen.")
+        #expect(!model.canEditLine)
+        model.beginEditingLine()
+        #expect(model.card == nil)
+
+        try await select("liep", in: model)
+        #expect(model.canEditLine)
+        model.beginEditingLine()
+        #expect(model.card?.isEditing == true)
+        model.cancelEditingLine()
+        #expect(model.card?.isEditing == false)
+        #expect(model.card?.source == "liep")
+    }
+
+    @Test func confirmingAnEditClosesTheEditor() async throws {
+        let model = model("Hij liep naar de molen.")
+        try await select("liep", in: model)
+        model.beginEditingLine()
+        model.editSource("lopen")
+        await model.translationTask?.value
+        #expect(model.card?.isEditing == false)
+        #expect(model.card?.source == "lopen")
     }
 }
