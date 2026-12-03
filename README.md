@@ -69,3 +69,4 @@ contributors and the other sources listed in
 ## License
 
 Code: [GNU Affero General Public License v3.0](LICENSE). Lexicon data: CC BY-SA 4.0 (see above).
+Article extraction uses Mozilla's [Readability.js](LanguageApe/Resources/Readability/) (Apache License 2.0).
