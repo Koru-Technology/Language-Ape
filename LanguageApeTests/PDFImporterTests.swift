@@ -172,7 +172,7 @@ struct PDFImporterTests {
 }
 
 /// Builds PDFs at test time: CoreText paragraphs on A4 pages, or a page with only a drawing.
-private enum PDFFixture {
+enum PDFFixture {
     enum Page {
         /// Paragraphs top to bottom in a narrow column, so they wrap over several lines, and an
         /// optional centred footer (a page number).
