@@ -1,10 +1,16 @@
 import SwiftData
 import SwiftUI
 
-/// Runs OCR on each captured page in order, then lets the user fix the text and title before saving.
+/// Runs OCR on each captured page in order (pages from a PDF's text layer, an EPUB or an article
+/// arrive with their text), then lets the user fix the text and title before saving.
 struct ImportReviewView: View {
-    let images: [Data]
+    let sources: [ImportedPage]
+    var suggestedTitle: String? = nil
     var appendingTo: Story? = nil
+
+    /// Long imports (a book) only show this many pages for editing; the rest are saved as they are and
+    /// can be fixed later in the reader.
+    static let maxEditablePages = 20
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -40,9 +46,18 @@ struct ImportReviewView: View {
                         }
                     }
                 }
-                ForEach($pages) { $page in
-                    Section(pageHeader(for: page)) {
-                        PageReviewRow(page: $page, retry: { retry(page.id) })
+                ForEach(pages.prefix(Self.maxEditablePages)) { page in
+                    if let index = pages.firstIndex(where: { $0.id == page.id }) {
+                        Section(pageHeader(for: page)) {
+                            PageReviewRow(page: $pages[index], retry: { retry(page.id) })
+                        }
+                    }
+                }
+                if pages.count > Self.maxEditablePages {
+                    Section {
+                        Text("…and \(pages.count - Self.maxEditablePages) more pages. You can fix any page later with Edit Pages in the reader.")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("morePagesNote")
                     }
                 }
             }
@@ -80,12 +95,23 @@ struct ImportReviewView: View {
 
     private func start() async {
         guard pages.isEmpty else { return }
+        if let suggestedTitle, !suggestedTitle.isEmpty, appendingTo == nil { title = suggestedTitle }
         var prepared: [ReviewPage] = []
-        for data in images {
-            prepared.append(ReviewPage(imageData: data, thumbnail: await PageImageProcessing.thumbnail(from: data)))
+        for (index, source) in sources.enumerated() {
+            // Thumbnails only for pages that will be shown.
+            var thumbnail: CGImage?
+            if index < Self.maxEditablePages, let data = source.imageData {
+                thumbnail = await PageImageProcessing.thumbnail(from: data)
+            }
+            if let text = source.text {
+                prepared.append(ReviewPage(imageData: source.imageData, thumbnail: thumbnail, text: text,
+                                           state: .done, needsOCR: false))
+            } else if let data = source.imageData {
+                prepared.append(ReviewPage(imageData: data, thumbnail: thumbnail))
+            }
         }
         pages = prepared
-        for id in prepared.map(\.id) {
+        for id in prepared.filter(\.needsOCR).map(\.id) {
             await recognize(id)
         }
         removeRunningHeaders()
@@ -99,7 +125,9 @@ struct ImportReviewView: View {
 
     /// Strip headers/footers repeated across the recognized pages (e.g. a chapter name on every page).
     private func removeRunningHeaders() {
-        let done = pages.indices.filter { pages[$0].state == .done }
+        // Only OCR'd pages: text sources were cleaned by their importer, and an EPUB's chapter
+        // headings ("Hoofdstuk 1", "Hoofdstuk 2") would look like a running header.
+        let done = pages.indices.filter { pages[$0].state == .done && pages[$0].needsOCR }
         guard done.count >= 2 else { return }
         let cleaned = PageCleaner.removeRunningHeaders(done.map { PageCleaner.paragraphs(of: pages[$0].text) })
         for (index, paragraphs) in zip(done, cleaned) {
@@ -114,7 +142,7 @@ struct ImportReviewView: View {
     private func recognize(_ id: ReviewPage.ID) async {
         guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
         pages[index].state = .recognizing
-        let data = pages[index].imageData
+        guard let data = pages[index].imageData else { return }
         let outcome: Result<RecognizedPage, Error>
         do {
             outcome = .success(try await TextRecognizer.recognizePage(imageData: data))
@@ -129,7 +157,9 @@ struct ImportReviewView: View {
             let result = PageImport.clean(recognized,
                                           isFirstPageOfNewStory: index == 0 && appendingTo == nil,
                                           storyTitle: cleaningTitle)
-            if let suggested = result.suggestedTitle, !titleEdited { title = suggested }
+            if let suggested = result.suggestedTitle, !titleEdited, suggestedTitle?.isEmpty ?? true {
+                title = suggested
+            }
             pages[index].text = result.text
             pages[index].state = .done
         case .failure(let error):
@@ -167,10 +197,13 @@ struct ReviewPage: Identifiable {
     }
 
     let id = UUID()
-    let imageData: Data
+    /// The page's photo (kept with the page), or nil for text from a PDF, EPUB or article.
+    let imageData: Data?
     let thumbnail: CGImage?
     var text = ""
     var state: State = .pending
+    /// Whether the text comes from OCR on `imageData`.
+    var needsOCR = true
 }
 
 private struct PageReviewRow: View {
@@ -184,7 +217,7 @@ private struct PageReviewRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
-            thumbnail
+            if page.imageData != nil { thumbnail }
             VStack(alignment: .leading, spacing: 8) {
                 switch page.state {
                 case .pending:

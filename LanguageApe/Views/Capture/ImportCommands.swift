@@ -22,10 +22,10 @@ struct LanguageApeCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Story from Images…") { newStoryImport?.run() }
+            Button("New Story from File…") { newStoryImport?.run() }
                 .keyboardShortcut("n")
                 .disabled(newStoryImport == nil)
-            Button("Add Page from Images…") { addPageImport?.run() }
+            Button("Add Pages from File…") { addPageImport?.run() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(addPageImport == nil)
         }

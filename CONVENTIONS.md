@@ -87,6 +87,11 @@ Architecture rules for contributors, human or AI. Open an issue before changing 
   `present(_:)` on iOS or `open(_:)` on macOS).
 - `PageImport.clean(_:isFirstPageOfNewStory:storyTitle:usesSpaces:)` holds the import rules (title
   suggestion, what's removed); `ImportReviewView` only calls it.
+- Text imports go through `ImportedDocument` (`Services/Import/`): `PDFImporter` (text layer, with
+  OCR for pages without one), `EPUBImporter` (on `ZipArchive`) and `ArticleImporter` (Readability.js
+  in an offscreen web view) each return one, and `CaptureController` hands it to `ImportReviewView`
+  as an `ImportRequest`. Sources without pages of their own are split with
+  `ImportedDocument.paginate(_:)`, about `wordsPerPage` words a page.
 
 ## Navigation
 - `RootView` owns the `NavigationStack` and `.navigationDestination(for: Story.self)`. Open a story with

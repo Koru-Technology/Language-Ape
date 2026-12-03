@@ -3,8 +3,8 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The import flow behind "New Story" and "Add Page": scanner (iOS), photo picker, file importer,
-/// OCR, `ImportReviewView`, saving. The presentation state lives here, attached with
+/// The import flow behind "New Story" and "Add Page": scanner (iOS), photo picker, file importer
+/// (images, PDF, EPUB), article links, OCR, `ImportReviewView`, saving. The presentation state lives here, attached with
 /// `.captureImporter(_:)` to a view that stays on screen, so the actions can also be offered from
 /// inside another menu (the reader's options menu) whose content disappears when it closes.
 @Observable
@@ -15,6 +15,7 @@ final class CaptureController {
     var photoSelection: [PhotosPickerItem] = []
     var showFileImporter = false
     var showScanner = false
+    var showArticleLink = false
     var isLoading = false
     var request: ImportRequest?
     var errorMessage: String?
@@ -28,7 +29,11 @@ final class CaptureController {
 
     func scanPages() { showScanner = true }
     func choosePhotos() { showPhotoPicker = true }
-    func importImages() { showFileImporter = true }
+    func importFile() { showFileImporter = true }
+    func openArticleLink() { showArticleLink = true }
+
+    /// What Import File… accepts.
+    static let importableTypes: [UTType] = [.image, .pdf, .epub]
 
     /// The menu-bar import: a file picker on Mac, the photo library elsewhere.
     func openDefaultImporter() {
@@ -48,14 +53,54 @@ final class CaptureController {
         await startReview(with: raw)
     }
 
+    /// Images, PDFs and EPUBs, in the order chosen. PDF and EPUB text is used as is; images (and
+    /// PDF pages without text) are OCR'd in review.
     func importFiles(_ urls: [URL]) async {
         isLoading = true
-        let raw = urls.compactMap { url -> Data? in
+        defer { isLoading = false }
+        var document = ImportedDocument(title: nil, pages: [])
+        for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return try? Data(contentsOf: url)
+            guard let data = try? Data(contentsOf: url) else {
+                errorMessage = "Couldn't open \(url.lastPathComponent)."
+                return
+            }
+            let type = UTType(filenameExtension: url.pathExtension.lowercased())
+            do {
+                if type?.conforms(to: .pdf) == true {
+                    try document.append(await PDFImporter.document(from: data))
+                } else if type?.conforms(to: .epub) == true {
+                    try document.append(await EPUBImporter.document(from: data))
+                } else if let page = await PageImageProcessing.pageJPEG(from: data) {
+                    document.pages.append(.image(page))
+                }
+            } catch {
+                errorMessage = urls.count > 1 ? "\(url.lastPathComponent): \(error.localizedDescription)"
+                                              : error.localizedDescription
+                return
+            }
         }
-        await startReview(with: raw)
+        guard !document.pages.isEmpty else {
+            errorMessage = "None of the selected files could be read."
+            return
+        }
+        request = ImportRequest(document: document, appendingTo: appendingTo)
+    }
+
+    /// The Article Link sheet's Import: fetch the page and keep only the article's text.
+    func importArticle(from text: String) async {
+        guard let url = ArticleImporter.url(from: text) else {
+            errorMessage = "That doesn't look like a web link."
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            request = ImportRequest(document: try await ArticleImporter.document(from: url), appendingTo: appendingTo)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     func startReview(with raw: [Data]) async {
@@ -82,9 +127,8 @@ struct CaptureMenuItems: View {
         }
         #endif
         Button("Choose Photos", systemImage: "photo.on.rectangle") { controller.choosePhotos() }
-        #if os(macOS)
-        Button("Import Images…", systemImage: "folder") { controller.importImages() }
-        #endif
+        Button("Import File…", systemImage: "doc") { controller.importFile() }
+        Button("Article Link…", systemImage: "link") { controller.openArticleLink() }
     }
 }
 
@@ -134,7 +178,8 @@ private struct CaptureImporterModifier: ViewModifier {
                 controller.photoSelection = []
                 Task { await controller.importPhotos(items) }
             }
-            .fileImporter(isPresented: $controller.showFileImporter, allowedContentTypes: [.image],
+            .fileImporter(isPresented: $controller.showFileImporter,
+                          allowedContentTypes: CaptureController.importableTypes,
                           allowsMultipleSelection: true) { result in
                 switch result {
                 case .success(let urls): Task { await controller.importFiles(urls) }
@@ -152,6 +197,12 @@ private struct CaptureImporterModifier: ViewModifier {
                 .ignoresSafeArea()
             }
             #endif
+            .sheet(isPresented: $controller.showArticleLink) {
+                ArticleLinkSheet { text in
+                    controller.showArticleLink = false
+                    Task { await controller.importArticle(from: text) }
+                }
+            }
             .importReviewSheet($controller.request)
             .alert("Couldn't import", isPresented: Binding(
                 get: { controller.errorMessage != nil }, set: { if !$0 { controller.errorMessage = nil } })) {

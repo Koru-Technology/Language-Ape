@@ -66,18 +66,32 @@ nonisolated struct ImportedImage: Transferable {
     }
 }
 
-/// A batch of page images waiting for review.
+/// Pages waiting for review: captured images to OCR, or text from a PDF, EPUB or article.
 struct ImportRequest: Identifiable {
     let id = UUID()
-    let images: [Data]
+    let pages: [ImportedPage]
+    /// The source's own title (a book's or article's), suggested for a new story.
+    var suggestedTitle: String? = nil
     let appendingTo: Story?
+
+    init(images: [Data], appendingTo: Story?) {
+        self.pages = images.map(ImportedPage.image)
+        self.appendingTo = appendingTo
+    }
+
+    init(document: ImportedDocument, appendingTo: Story?) {
+        self.pages = document.pages
+        self.suggestedTitle = document.title
+        self.appendingTo = appendingTo
+    }
 }
 
 extension View {
     /// Present `ImportReviewView` for a pending import request.
     func importReviewSheet(_ request: Binding<ImportRequest?>) -> some View {
         sheet(item: request) { request in
-            ImportReviewView(images: request.images, appendingTo: request.appendingTo)
+            ImportReviewView(sources: request.pages, suggestedTitle: request.suggestedTitle,
+                             appendingTo: request.appendingTo)
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 520)
                 #endif
